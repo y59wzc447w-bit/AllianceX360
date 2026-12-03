@@ -3,8 +3,11 @@
 #include <string>
 #include <vector>
 #include <wincrypt.h>
+#include <shlobj.h>
 
 #pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "crypt32.lib")
+#pragma comment(lib, "shell32.lib")
 
 static HWND gXeniaEdit, gGameEdit, gStatus;
 static HFONT gFont;
@@ -58,6 +61,93 @@ else{Write-Host 'Download complete. Archive saved. Install 7-Zip to extract:' $p
  std::wstring args=L"powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand "+Base64(script);
  STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};std::vector<wchar_t> cmd(args.begin(),args.end());cmd.push_back(0);
  if(CreateProcessW(nullptr,cmd.data(),nullptr,nullptr,FALSE,CREATE_NEW_CONSOLE,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);SetStatus(L"Загрузка Xenia Canary выполняется в отдельном окне.");}else SetStatus(L"Не удалось запустить PowerShell.");
+}
+static std::wstring B64(const std::wstring& s) {
+ DWORD n=0; CryptBinaryToStringW((const BYTE*)s.data(),(DWORD)(s.size()*2),CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,nullptr,&n);
+ std::wstring b(n,L'\\0'); CryptBinaryToStringW((const BYTE*)s.data(),(DWORD)(s.size()*2),CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,b.data(),&n); if(n)b.resize(n-1); return b;
+}
+static void DownloadXenia(HWND) {
+ std::wstring ps=LR"PS($ErrorActionPreference='Stop'
+$d=Join-Path $env:LOCALAPPDATA 'AllianceX360\Emulator'; New-Item -ItemType Directory -Force $d|Out-Null
+$r=Invoke-RestMethod -Headers @{'User-Agent'='AllianceX360'} 'https://api.github.com/repos/xenia-canary/xenia-canary/releases/latest'
+$a=$r.assets|Where-Object name -eq 'xenia_canary_windows.7z'|Select-Object -First 1
+if(!$a){throw 'Windows asset missing'}
+$p=Join-Path $d 'xenia_canary_windows.7z'; Invoke-WebRequest -Headers @{'User-Agent'='AllianceX360'} $a.browser_download_url -OutFile $p
+$z=Get-Command 7z.exe -ErrorAction SilentlyContinue
+if(!$z){$z=Get-Command 7z -ErrorAction SilentlyContinue}
+if($z){& $z.Source x $p ('-o'+$d) -y; if($LASTEXITCODE){throw '7zip extraction failed'}}
+else{tar.exe -xf $p -C $d; if($LASTEXITCODE){throw 'No extractor found'}}
+$e=Get-ChildItem $d -Recurse -Filter '*.exe'|Where-Object Name -Match '^xenia.*\.exe
+    auto xenia = GetText(gXeniaEdit), game = GetText(gGameEdit);
+    if (xenia.empty() || game.empty()) { SetStatus(L"Укажите Xenia.exe и файл игры."); return; }
+    std::wstring command = L"\"" + xenia + L"\" \"" + game + L"\"";
+    STARTUPINFOW si{}; si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    std::vector<wchar_t> mutableCmd(command.begin(), command.end()); mutableCmd.push_back(0);
+    if (CreateProcessW(xenia.c_str(), mutableCmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        SetStatus(L"Xenia запущена. Приятной игры!");
+    } else {
+        SetStatus(L"Не удалось запустить Xenia. Проверьте путь и права доступа.");
+    }
+}
+static HWND Make(HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style, int id, int x, int y, int w, int h) {
+    HWND hWnd = CreateWindowW(cls, text, style, x,y,w,h,parent,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);
+    if (gFont) SendMessageW(hWnd, WM_SETFONT, (WPARAM)gFont, TRUE);
+    return hWnd;
+}
+static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch(msg) {
+    case WM_CREATE: {
+        gFont = CreateFontW(18,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+        Make(hwnd,L"STATIC",L"AllianceX360",WS_CHILD|WS_VISIBLE,0,28,22,360,38);
+        Make(hwnd,L"STATIC",L"Лаунчер • запуск установленной сборки Xenia",WS_CHILD|WS_VISIBLE,0,28,62,500,26);
+        Make(hwnd,L"STATIC",L"Путь к Xenia (xenia.exe)",WS_CHILD|WS_VISIBLE,0,28,112,300,22);
+        gXeniaEdit=Make(hwnd,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,ID_XENIA,28,138,490,34);
+        Make(hwnd,L"BUTTON",L"Обзор…",WS_CHILD|WS_VISIBLE,ID_BROWSE_XENIA,530,138,110,34);
+        Make(hwnd,L"STATIC",L"Файл игры (ISO / XEX / XCP — зависит от сборки)",WS_CHILD|WS_VISIBLE,0,28,190,500,22);
+        gGameEdit=Make(hwnd,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,ID_GAME,28,216,490,34);
+        Make(hwnd,L"BUTTON",L"Обзор…",WS_CHILD|WS_VISIBLE,ID_BROWSE_GAME,530,216,110,34);
+        Make(hwnd,L"BUTTON",L"Скачать / обновить Xenia Canary",WS_CHILD|WS_VISIBLE,ID_DOWNLOAD,28,270,612,38);
+        Make(hwnd,L"BUTTON",L"ЗАПУСТИТЬ ИГРУ",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,ID_RUN,28,316,612,48);
+        gStatus=Make(hwnd,L"STATIC",L"Выберите Xenia и свой легально полученный файл игры.",WS_CHILD|WS_VISIBLE,0,28,344,612,30);
+        return 0;
+    }
+    case WM_COMMAND:
+        switch(LOWORD(wp)) {
+        case ID_BROWSE_XENIA: { auto p=BrowseFile(hwnd,L"Executable (*.exe)\0*.exe\0All files\0*.*\0\0",L"Выберите Xenia"); if(!p.empty()) SetWindowTextW(gXeniaEdit,p.c_str()); return 0; }
+        case ID_BROWSE_GAME: { auto p=BrowseFile(hwnd,L"Xbox game files\0*.iso;*.xex;*.xcp\0All files\0*.*\0\0",L"Выберите файл игры"); if(!p.empty()) SetWindowTextW(gGameEdit,p.c_str()); return 0; }
+        case ID_RUN: Launch(hwnd); return 0;
+        case ID_DOWNLOAD: DownloadXenia(hwnd); return 0;
+        }
+        break;
+    case WM_CTLCOLORSTATIC: {
+        HDC dc=(HDC)wp; SetTextColor(dc,TEXT); SetBkColor(dc,BG); return (LRESULT)GetStockObject(NULL_BRUSH);
+    }
+    case WM_CTLCOLOREDIT: {
+        HDC dc=(HDC)wp; SetTextColor(dc,TEXT); SetBkColor(dc,PANEL); return (LRESULT)GetStockObject(WHITE_BRUSH);
+    }
+    case WM_DESTROY: if(gFont) DeleteObject(gFont); PostQuitMessage(0); return 0;
+    }
+    return DefWindowProcW(hwnd,msg,wp,lp);
+}
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show) {
+    WNDCLASSW wc{}; wc.lpfnWndProc=WndProc; wc.hInstance=instance; wc.lpszClassName=L"AllianceX360Window";
+    wc.hCursor=LoadCursor(nullptr,IDC_ARROW); wc.hbrBackground=CreateSolidBrush(BG);
+    RegisterClassW(&wc);
+    HWND hwnd=CreateWindowW(wc.lpszClassName,L"AllianceX360",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX, CW_USEDEFAULT,CW_USEDEFAULT,700,490,nullptr,nullptr,instance,nullptr);
+    if(!hwnd) return 1;
+    ShowWindow(hwnd,show); UpdateWindow(hwnd);
+    MSG msg{}; while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);} return (int)msg.wParam;
+}
+|Select-Object -First 1
+if(!$e){throw 'xenia executable not found after extraction'}
+Set-Content (Join-Path $d 'xenia-path.txt') $e.FullName
+Write-Host 'INSTALLED:' $e.FullName
+)PS";
+ std::wstring cmd=L"powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand "+B64(ps);
+ STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};std::vector<wchar_t> v(cmd.begin(),cmd.end());v.push_back(0);
+ if(CreateProcessW(nullptr,v.data(),nullptr,nullptr,FALSE,CREATE_NEW_CONSOLE,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);SetStatus(L"Загрузка и установка Xenia Canary выполняются в PowerShell.");}else SetStatus(L"Не удалось запустить PowerShell.");
 }
 static void Launch(HWND hwnd) {
     auto xenia = GetText(gXeniaEdit), game = GetText(gGameEdit);
