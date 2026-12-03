@@ -11,7 +11,7 @@
 #pragma comment(lib,"shell32.lib")
 static HWND gXenia=nullptr,gGame=nullptr,gStatus=nullptr,gDashCombo=nullptr,gDashPath=nullptr;
 static std::wstring gDashPaths[3];
-static int gDashIndex=0;
+static int gDashIndex=0;\nstatic int gTile=0;
 static HFONT gFont=nullptr,gTitle=nullptr;
 enum { ID_BX=101,ID_BG=102,ID_RUN=103,ID_DL=104,ID_TIMER=105,ID_UPDATE=106,ID_DASHCOMBO=107,ID_DASHBROWSE=108,ID_DASHRUN=109 };
 static std::wstring Text(HWND h){int n=GetWindowTextLengthW(h);std::wstring s(n+1,L'\0');GetWindowTextW(h,s.data(),n+1);s.resize(n);return s;}
@@ -56,7 +56,7 @@ try{Copy-Item $tmp $app -Force;Remove-Item $tmp -Force;Start-Process $app}catch{
 static void Rounded(HDC dc,int x,int y,int w,int h,int r,COLORREF c){HBRUSH b=CreateSolidBrush(c);HPEN p=CreatePen(PS_SOLID,1,c);auto ob=SelectObject(dc,b);auto op=SelectObject(dc,p);RoundRect(dc,x,y,x+w,y+h,r,r);SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(b);DeleteObject(p);}
 static void Gradient(HDC dc,RECT r,COLORREF top,COLORREF bottom){for(int y=r.top;y<r.bottom;y++){double t=(double)(y-r.top)/(((r.bottom-r.top)>1?(r.bottom-r.top):1));COLORREF c=RGB((BYTE)(GetRValue(top)*(1-t)+GetRValue(bottom)*t),(BYTE)(GetGValue(top)*(1-t)+GetGValue(bottom)*t),(BYTE)(GetBValue(top)*(1-t)+GetBValue(bottom)*t));HPEN p=CreatePen(PS_SOLID,1,c);auto old=SelectObject(dc,p);MoveToEx(dc,r.left,y,nullptr);LineTo(dc,r.right,y);SelectObject(dc,old);DeleteObject(p);}}
 static void Label(HDC dc,int x,int y,const wchar_t*s,COLORREF c,HFONT f){SetBkMode(dc,TRANSPARENT);SetTextColor(dc,c);auto old=SelectObject(dc,f);TextOutW(dc,x,y,s,(int)wcslen(s));SelectObject(dc,old);}
-static LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){switch(m){
+static LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){switch(m){\ncase WM_LBUTTONDOWN:{int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);if(y>=155&&y<=485){gTile=(x<520?0:(x<900?1:2));InvalidateRect(h,nullptr,FALSE);if(gTile==0)Run();else if(gTile==1)LaunchDashboard();else Download();return 0;}break;}\ncase WM_KEYDOWN:if(w==VK_LEFT||w==VK_RIGHT){gTile=(gTile+(w==VK_RIGHT?1:2))%3;InvalidateRect(h,nullptr,FALSE);return 0;}if(w==VK_RETURN){if(gTile==0)Run();else if(gTile==1)LaunchDashboard();else Download();return 0;}break;
 case WM_CREATE:
  gFont=CreateFontW(17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
  gTitle=CreateFontW(30,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
@@ -90,7 +90,7 @@ case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r
  RECT shine={66,156,494,265};Gradient(dc,shine,RGB(238,247,218),RGB(166,205,83));
  Label(dc,24,20,L"Game Marketplace",RGB(195,210,171),gFont);Label(dc,24,48,L"Inside Xbox",RGB(220,232,201),gFont);Label(dc,24,80,L"Friends",RGB(239,245,226),gTitle);Label(dc,10,121,L"■",RGB(246,255,225),gFont);Label(dc,24,119,L"My Xbox",RGB(255,255,255),gTitle);
  Label(dc,r.right-300,35,L"AlliancePlayer",RGB(255,255,255),gTitle);Label(dc,r.right-300,70,L"4950  G",RGB(235,245,220),gFont);
- Label(dc,80,440,L"Game Library",RGB(255,255,255),gTitle);Label(dc,80,470,L"Launch games and manage Xenia",RGB(224,235,201),gFont);Label(dc,80,r.bottom-42,L"A   Select",RGB(255,255,255),gTitle);Label(dc,r.right-72,r.bottom-46,L"X",RGB(165,210,75),gTitle);
+ Label(dc,80,420,L"Game Library",RGB(255,255,255),gTitle);Label(dc,80,452,L"Enter / click tile to launch",RGB(224,235,201),gFont);Label(dc,r.right/2-95,420,L"Dashboard",RGB(255,255,255),gTitle);Label(dc,r.right/2+180,420,L"Xenia Setup",RGB(255,255,255),gFont);Label(dc,80,r.bottom-42,L"A   Select",RGB(255,255,255),gTitle);Label(dc,r.right-72,r.bottom-46,L"X",RGB(165,210,75),gTitle);
  EndPaint(h,&ps);return 0;}
 case WM_TIMER:if(w==ID_TIMER)Detect();return 0;
 case WM_COMMAND:
