@@ -14,7 +14,7 @@ static HWND gXenia=nullptr,gGame=nullptr,gStatus=nullptr,gDashCombo=nullptr,gDas
 static std::wstring gDashPaths[3];
 static int gDashIndex=0;
 static int gTile=0;
-static int gTileAnim=0;
+static float gTileAnim=0.0f;
 static HFONT gFont=nullptr,gTitle=nullptr;
 enum { ID_BX=101,ID_BG=102,ID_RUN=103,ID_DL=104,ID_TIMER=105,ID_UPDATE=106,ID_DASHCOMBO=107,ID_DASHBROWSE=108,ID_DASHRUN=109 };
 static std::wstring Text(HWND h){int n=GetWindowTextLengthW(h);std::wstring s(n+1,L'\0');GetWindowTextW(h,s.data(),n+1);s.resize(n);return s;}
@@ -85,19 +85,22 @@ case WM_CREATE:
  LoadSettings();SelectDash(gDashIndex);SetTimer(h,ID_TIMER,1500,nullptr);return 0;
 case WM_ERASEBKGND:return 1;
 case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);
- Gradient(dc,r,RGB(104,145,35),RGB(78,82,82));
- RECT sky={0,0,r.right,(int)(r.bottom*0.60)};Gradient(dc,sky,RGB(70,112,12),RGB(145,164,119));
- RECT floor={0,(int)(r.bottom*0.57),r.right,r.bottom};Gradient(dc,floor,RGB(75,75,75),RGB(145,145,145));
- HPEN haze=CreatePen(PS_SOLID,1,RGB(125,151,87));HBRUSH none=(HBRUSH)GetStockObject(NULL_BRUSH);auto op=SelectObject(dc,haze);auto ob=SelectObject(dc,none);
- for(int k=0;k<8;k++){int x=(k*137+35)%(r.right>40?r.right-40:1),y=45+(k*53)%((r.bottom*5/10)>1?r.bottom*5/10:1);Ellipse(dc,x,y,x+22+k%3*12,y+22+k%3*12);}
- SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(haze);
- Rounded(dc,r.right/2-70,220,340,220,14,RGB(95,133,28));Rounded(dc,r.right/2-30,190,360,250,14,RGB(115,155,35));Rounded(dc,65,155,430,330,16,RGB(130,174,38));
- RECT shine={activeX+1,156,activeX+429,265};Gradient(dc,shine,RGB(238,247,218),RGB(166,205,83));
- Label(dc,24,20,L"Game Marketplace",RGB(195,210,171),gFont);Label(dc,24,48,L"Inside Xbox",RGB(220,232,201),gFont);Label(dc,24,80,L"Friends",RGB(239,245,226),gTitle);Label(dc,10,121,L"■",RGB(246,255,225),gFont);Label(dc,24,119,L"My Xbox",RGB(255,255,255),gTitle);
+ COLORREF top,bottom,card,accent;const wchar_t*themeName;
+ if(gDashIndex==0){top=RGB(20,65,125);bottom=RGB(65,105,155);card=RGB(40,105,190);accent=RGB(100,185,255);themeName=L"BLADES · 2005";}
+ else if(gDashIndex==1){top=RGB(70,112,12);bottom=RGB(145,164,119);card=RGB(130,174,38);accent=RGB(205,240,100);themeName=L"NXE · 2008";}
+ else{top=RGB(18,22,28);bottom=RGB(70,78,88);card=RGB(45,52,62);accent=RGB(0,170,220);themeName=L"METRO · 2011";}
+ Gradient(dc,r,top,bottom);RECT sky={0,0,r.right,(int)(r.bottom*0.60)};Gradient(dc,sky,top,bottom);
+ RECT floor={0,(int)(r.bottom*0.57),r.right,r.bottom};Gradient(dc,floor,RGB(65,65,65),RGB(150,150,150));
+ int shift=(int)((gTileAnim-gTile)*100.0f);int activeX=65+shift;
+ Rounded(dc,activeX+560,235,290,205,14,RGB(40,48,52));Rounded(dc,activeX+455,205,330,245,14,RGB(65,75,80));Rounded(dc,activeX,155,430,330,16,card);
+ RECT shine={activeX+1,156,activeX+429,265};Gradient(dc,shine,RGB(235,245,250),accent);
+ HPEN edge=CreatePen(PS_SOLID,3,accent);HBRUSH nb=(HBRUSH)GetStockObject(NULL_BRUSH);auto ep=SelectObject(dc,edge);auto eb=SelectObject(dc,nb);RoundRect(dc,activeX,155,activeX+430,485,16,16);SelectObject(dc,eb);SelectObject(dc,ep);DeleteObject(edge);
+ Label(dc,24,20,L"Game Marketplace",RGB(205,220,220),gFont);Label(dc,24,48,L"Inside Xbox",RGB(225,235,235),gFont);Label(dc,24,80,L"Friends",RGB(245,245,245),gTitle);Label(dc,10,121,L"■",accent,gFont);Label(dc,24,119,L"My Xbox",RGB(255,255,255),gTitle);
  Label(dc,r.right-300,35,L"AlliancePlayer",RGB(255,255,255),gTitle);Label(dc,r.right-300,70,L"4950  G",RGB(235,245,220),gFont);
- Label(dc,activeX+15,420,L"Game Library",RGB(255,255,255),gTitle);Label(dc,activeX+15,452,L"Click / Enter to open",RGB(224,235,201),gFont);Label(dc,r.right/2-95,420,L"Dashboard",RGB(255,255,255),gTitle);Label(dc,r.right/2+180,420,L"Xenia Setup",RGB(255,255,255),gFont);Label(dc,80,r.bottom-42,L"A   Select",RGB(255,255,255),gTitle);Label(dc,r.right-72,r.bottom-46,L"X",RGB(165,210,75),gTitle);
+ Label(dc,activeX+15,420,gTile==0?L"Game Library":gTile==1?L"Dashboard":L"Xenia Setup",RGB(255,255,255),gTitle);Label(dc,activeX+15,452,themeName,RGB(235,245,235),gFont);
+ Label(dc,r.right/2-95,420,L"Dashboard",RGB(255,255,255),gTitle);Label(dc,r.right/2+180,420,L"Xenia Setup",RGB(255,255,255),gFont);Label(dc,80,r.bottom-42,L"← →  Navigate     Enter  Select",RGB(255,255,255),gFont);Label(dc,r.right-72,r.bottom-46,L"X",accent,gTitle);
  EndPaint(h,&ps);return 0;}
-case WM_TIMER:if(w==ID_TIMER)Detect();else if(w==ID_TIMER+1){gTileAnim+=(int)((gTile-gTileAnim)*0.35);if(abs(gTile-gTileAnim)<1){gTileAnim=gTile;KillTimer(h,ID_TIMER+1);}InvalidateRect(h,nullptr,FALSE);}return 0;
+case WM_TIMER:if(w==ID_TIMER)Detect();else if(w==ID_TIMER+1){gTileAnim+=(gTile-gTileAnim)*0.28f;if(fabs(gTile-gTileAnim)<0.02f){gTileAnim=(float)gTile;KillTimer(h,ID_TIMER+1);}InvalidateRect(h,nullptr,FALSE);}return 0;
 case WM_COMMAND:
  if(LOWORD(w)==ID_DASHCOMBO&&HIWORD(w)==CBN_SELCHANGE){SaveDashPath();SelectDash((int)SendMessageW(gDashCombo,CB_GETCURSEL,0,0));SaveSettings();InvalidateRect(h,nullptr,FALSE);return 0;}
  if(LOWORD(w)==ID_DASHBROWSE){auto p=Browse(h,L"Dashboard executable (*.xex)\0*.xex\0All files\0*.*\0\0",L"Select extracted dashboard XEX");if(!p.empty()){SetWindowTextW(gDashPath,p.c_str());gDashPaths[gDashIndex]=p;SaveSettings();}return 0;}
