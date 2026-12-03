@@ -14,7 +14,8 @@ static HWND gXenia=nullptr,gGame=nullptr,gStatus=nullptr,gDashCombo=nullptr,gDas
 static std::wstring gDashPaths[3];
 static int gDashIndex=0;
 static int gTile=0;
-static float gTileAnim=0.0f;\nstatic const int gTileCount=5;
+static float gTileAnim=0.0f;
+static const int gTileCount=5;
 static HFONT gFont=nullptr,gTitle=nullptr;
 enum { ID_BX=101,ID_BG=102,ID_RUN=103,ID_DL=104,ID_TIMER=105,ID_UPDATE=106,ID_DASHCOMBO=107,ID_DASHBROWSE=108,ID_DASHRUN=109 };
 static std::wstring Text(HWND h){int n=GetWindowTextLengthW(h);std::wstring s(n+1,L'\0');GetWindowTextW(h,s.data(),n+1);s.resize(n);return s;}
@@ -27,10 +28,10 @@ static void Detect(){std::wifstream f(PathFile());std::wstring p;if(f&&std::getl
 static std::wstring Browse(HWND owner,const wchar_t*filter,const wchar_t*title){wchar_t p[MAX_PATH]{};OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=owner;o.lpstrFile=p;o.nMaxFile=MAX_PATH;o.lpstrFilter=filter;o.lpstrTitle=title;o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;return GetOpenFileNameW(&o)?p:L"";}
 static HWND Make(HWND parent,const wchar_t*cls,const wchar_t*txt,DWORD style,int id,int x,int y,int w,int h){HWND q=CreateWindowW(cls,txt,style,x,y,w,h,parent,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);if(gFont)SendMessageW(q,WM_SETFONT,(WPARAM)gFont,TRUE);return q;}
 static bool ExistingFile(const std::wstring&p){DWORD a=GetFileAttributesW(p.c_str());return a!=INVALID_FILE_ATTRIBUTES&&(a&FILE_ATTRIBUTE_DIRECTORY)==0;}
-static void Run(){std::wstring exe=Text(gXenia),game=Text(gGame);if(!ExistingFile(exe)||!ExistingFile(game)){Status(L"Choose existing Xenia and game files.");return;}std::wstring cmd=L"\""+exe+L"\" \""+game+L"\"";std::vector<wchar_t>b(cmd.begin(),cmd.end());b.push_back(0);STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(CreateProcessW(exe.c_str(),b.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);Status(L"Xenia launched.");}else Status(L"Launch failed. Verify executable and permissions.");}
+static void Run(){std::wstring exe=Text(gXenia),game=Text(gGame);if(!ExistingFile(exe)||!ExistingFile(game)){Status(L"Choose existing Xenia and game files.");return;}std::wstring cmd=L"""+exe+L"" ""+game+L""";std::vector<wchar_t>b(cmd.begin(),cmd.end());b.push_back(0);STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(CreateProcessW(exe.c_str(),b.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);Status(L"Xenia launched.");}else Status(L"Launch failed. Verify executable and permissions.");}
 static void SaveDashPath(){if(gDashPath&&gDashIndex>=0&&gDashIndex<3){gDashPaths[gDashIndex]=Text(gDashPath);SaveSettings();}}
 static void SelectDash(int i){if(i<0||i>2)return;gDashIndex=i;SendMessageW(gDashCombo,CB_SETCURSEL,i,0);SetWindowTextW(gDashPath,gDashPaths[i].c_str());}
-static void LaunchDashboard(){std::wstring exe=Text(gXenia),dash=Text(gDashPath);if(!ExistingFile(exe)){Status(L"Select an existing Xenia executable.");return;}if(!ExistingFile(dash)){Status(L"Dashboard XEX file not found. Browse to a local file.");return;}auto dot=dash.find_last_of(L'.');if(dot==std::wstring::npos||_wcsicmp(dash.c_str()+dot,L".xex")!=0){Status(L"Selected dashboard file must have .xex extension.");return;}std::wstring cmd=L"\""+exe+L"\" \""+dash+L"\"";std::vector<wchar_t>b(cmd.begin(),cmd.end());b.push_back(0);STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(CreateProcessW(exe.c_str(),b.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);Status(L"XEX passed to Xenia; dashboard boot is build-dependent.");}else Status(L"CreateProcess failed. Check Xenia path.");}
+static void LaunchDashboard(){std::wstring exe=Text(gXenia),dash=Text(gDashPath);if(!ExistingFile(exe)){Status(L"Select an existing Xenia executable.");return;}if(!ExistingFile(dash)){Status(L"Dashboard XEX file not found. Browse to a local file.");return;}auto dot=dash.find_last_of(L'.');if(dot==std::wstring::npos||_wcsicmp(dash.c_str()+dot,L".xex")!=0){Status(L"Selected dashboard file must have .xex extension.");return;}std::wstring cmd=L"""+exe+L"" ""+dash+L""";std::vector<wchar_t>b(cmd.begin(),cmd.end());b.push_back(0);STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(CreateProcessW(exe.c_str(),b.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);Status(L"XEX passed to Xenia; dashboard boot is build-dependent.");}else Status(L"CreateProcess failed. Check Xenia path.");}
 static std::wstring Base64(const std::wstring&s){DWORD n=0;const BYTE*p=reinterpret_cast<const BYTE*>(s.data());DWORD bytes=(DWORD)(s.size()*sizeof(wchar_t));CryptBinaryToStringW(p,bytes,CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,nullptr,&n);std::wstring o(n,L'\0');CryptBinaryToStringW(p,bytes,CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,o.data(),&n);if(n)o.resize(n-1);return o;}
 static void SpawnPS(const std::wstring&script){std::wstring wrapped=L"try {\\n"+script+L"\\n} catch { Write-Host ('ERROR: '+$_.Exception.Message) -ForegroundColor Red } finally { Write-Host 'Finished.'; Read-Host 'Press Enter to close' }";std::wstring cmd=L"powershell.exe -NoExit -NoProfile -ExecutionPolicy Bypass -EncodedCommand "+Base64(wrapped);std::vector<wchar_t>b(cmd.begin(),cmd.end());b.push_back(0);STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(CreateProcessW(nullptr,b.data(),nullptr,nullptr,FALSE,CREATE_NEW_CONSOLE,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);}else Status(L"PowerShell could not be started.");}
 static void Download(){std::wstring ps=LR"PS($ErrorActionPreference='Stop'
@@ -61,7 +62,7 @@ static void Gradient(HDC dc,RECT r,COLORREF top,COLORREF bottom){for(int y=r.top
 static void Label(HDC dc,int x,int y,const wchar_t*s,COLORREF c,HFONT f){SetBkMode(dc,TRANSPARENT);SetTextColor(dc,c);auto old=SelectObject(dc,f);TextOutW(dc,x,y,s,(int)wcslen(s));SelectObject(dc,old);}
 static LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){switch(m){
 case WM_LBUTTONDOWN:{int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);if(y>=155&&y<=485){int pick=(x<520?0:(x<950?1:2));if(pick==gTile){if(gTile==0)Run();else if(gTile==1)LaunchDashboard();else Download();}else{gTile=pick;SetTimer(h,ID_TIMER+1,16,nullptr);InvalidateRect(h,nullptr,FALSE);}return 0;}break;}
-case WM_KEYDOWN:if(w==VK_LEFT||w==VK_RIGHT){gTile=(gTile+(w==VK_RIGHT?1:gTileCount-1))%gTileCount;SetTimer(h,ID_TIMER+1,16,nullptr);InvalidateRect(h,nullptr,FALSE);return 0;}if(w==VK_F1){gDashIndex=(gDashIndex+1)%3;SaveSettings();InvalidateRect(h,nullptr,FALSE);return 0;}if(w==VK_F2){auto p=Browse(h,L\"Executable (*.exe)\\0*.exe\\0All files\\0*.*\\0\\0\",L\"Select Xenia\");if(!p.empty())SetWindowTextW(gXenia,p.c_str());return 0;}if(w==VK_F3){auto p=Browse(h,L\"Game files\\0*.xex;*.iso;*.xcp\\0All files\\0*.*\\0\\0\",L\"Select game\");if(!p.empty())SetWindowTextW(gGame,p.c_str());return 0;}if(w==VK_RETURN){if(gTile==0)Download();else if(gTile==1)Run();else if(gTile==2)LaunchDashboard();else if(gTile==3){gDashIndex=(gDashIndex+1)%3;SaveSettings();InvalidateRect(h,nullptr,FALSE);}else MessageBoxW(h,L\"Social features are visual placeholders; no Xbox Live connection is implemented.\",L\"AllianceX360\",MB_OK);return 0;}break;
+case WM_KEYDOWN:if(w==VK_LEFT||w==VK_RIGHT){gTile=(gTile+(w==VK_RIGHT?1:gTileCount-1))%gTileCount;SetTimer(h,ID_TIMER+1,16,nullptr);InvalidateRect(h,nullptr,FALSE);return 0;}if(w==VK_F1){gDashIndex=(gDashIndex+1)%3;SaveSettings();InvalidateRect(h,nullptr,FALSE);return 0;}if(w==VK_F2){auto p=Browse(h,L"Executable (*.exe)\\0*.exe\\0All files\\0*.*\\0\\0",L"Select Xenia");if(!p.empty())SetWindowTextW(gXenia,p.c_str());return 0;}if(w==VK_F3){auto p=Browse(h,L"Game files\\0*.xex;*.iso;*.xcp\\0All files\\0*.*\\0\\0",L"Select game");if(!p.empty())SetWindowTextW(gGame,p.c_str());return 0;}if(w==VK_RETURN){if(gTile==0)Download();else if(gTile==1)Run();else if(gTile==2)LaunchDashboard();else if(gTile==3){gDashIndex=(gDashIndex+1)%3;SaveSettings();InvalidateRect(h,nullptr,FALSE);}else MessageBoxW(h,L"Social features are visual placeholders; no Xbox Live connection is implemented.",L"AllianceX360",MB_OK);return 0;}break;
 case WM_CREATE:
  gFont=CreateFontW(17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
  gTitle=CreateFontW(30,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
@@ -85,25 +86,32 @@ case WM_CREATE:
  LoadSettings();SelectDash(gDashIndex);SetTimer(h,ID_TIMER,1500,nullptr);return 0;
 case WM_ERASEBKGND:return 1;
 case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);
- COLORREF top=RGB(75,125,18),mid=RGB(154,183,116),floor1=RGB(178,181,180),floor2=RGB(85,87,89),accent=RGB(190,235,48);
- if(gDashIndex==0){top=RGB(20,88,150);mid=RGB(135,180,210);accent=RGB(80,190,255);}else if(gDashIndex==2){top=RGB(25,34,42);mid=RGB(105,120,130);accent=RGB(0,175,220);}
+ COLORREF top=RGB(75,125,18),mid=RGB(154,183,116),floor1=RGB(178,181,180),floor2=RGB(85,87,89),accent=RGB(190,235,48),tile=RGB(135,180,28);
+ const wchar_t*edition=L"NXE · 2008";
+ if(gDashIndex==0){top=RGB(15,62,125);mid=RGB(100,155,205);accent=RGB(95,190,255);tile=RGB(35,105,185);edition=L"BLADES · 2005";}
+ else if(gDashIndex==2){top=RGB(18,24,31);mid=RGB(80,92,102);accent=RGB(0,175,220);tile=RGB(42,52,62);edition=L"METRO · 2011";}
  Gradient(dc,r,top,mid);RECT sky={0,0,r.right,(int)(r.bottom*.62)};Gradient(dc,sky,top,mid);RECT floor={0,(int)(r.bottom*.59),r.right,r.bottom};Gradient(dc,floor,floor1,floor2);
- // atmospheric rings and soft light spots
- HBRUSH hollow=(HBRUSH)GetStockObject(NULL_BRUSH);HPEN ring=CreatePen(PS_SOLID,2,RGB(165,190,110));auto oldp=SelectObject(dc,ring);auto oldb=SelectObject(dc,hollow);for(int i=0;i<9;i++){int x=(i*173+90)%r.right,y=300+(i*37)%180;Ellipse(dc,x,y,x+42+i%3*18,y+42+i%3*18);}SelectObject(dc,oldb);SelectObject(dc,oldp);DeleteObject(ring);
- // left navigation list
+ HPEN ring=CreatePen(PS_SOLID,2,RGB(165,190,110));HBRUSH hollow=(HBRUSH)GetStockObject(NULL_BRUSH);auto oldp=SelectObject(dc,ring);auto oldb=SelectObject(dc,hollow);for(int i=0;i<11;i++){int x=(i*173+90)%r.right,y=300+(i*37)%180;Ellipse(dc,x,y,x+42+i%3*18,y+42+i%3*18);}SelectObject(dc,oldb);SelectObject(dc,oldp);DeleteObject(ring);
  const wchar_t* nav[]={L"Inside Xbox",L"Friends",L"Video & Music Marketplace",L"Game Marketplace",L"My Xbox"};for(int i=0;i<5;i++)Label(dc,34,28+i*29,nav[i],i==4?RGB(255,255,255):RGB(218,231,201),i==4?gTitle:gFont);Label(dc,18,164,L"■",RGB(255,255,255),gFont);
- // profile block, avatar badge
- Label(dc,r.right-255,40,L"AlliancePlayer",RGB(255,255,255),gTitle);Label(dc,r.right-255,78,L"1245  G",RGB(255,255,255),gFont);Rounded(dc,r.right-112,26,82,82,8,RGB(220,155,25));Ellipse(dc,r.right-96,42,r.right-46,92);Label(dc,r.right-91,48,L"A",RGB(255,255,255),gTitle);
- // perspective carousel, five navigable tiles
- int selected=(int)gTileAnim;int base=35;for(int i=4;i>=0;i--){int rel=i-selected;int x=base+rel*260;int y=255+abs(rel)*23;int w=455-abs(rel)*42;int ht=350-abs(rel)*36;if(w<250)w=250;if(ht<230)ht=230;COLORREF cc=(i==2?RGB(135,180,28):RGB(105,145,22));if(gDashIndex==0)cc=RGB(35,115,190);if(gDashIndex==2)cc=RGB(45,55,65);Rounded(dc,x,y,w,ht,16,cc);RECT gloss={x+2,y+2,x+w-2,y+ht/2};Gradient(dc,gloss,RGB(235,245,210),accent);Rounded(dc,x,y,w,ht,16,cc);
- const wchar_t* names[]={L"Power",L"Game Library",L"Dashboard",L"Settings",L"Social"};Label(dc,x+22,y+ht-62,names[i],RGB(255,255,255),gTitle);
- if(i==0){Label(dc,x+24,y+45,L"AL",RGB(255,255,255),gTitle);Label(dc,x+24,y+82,L"Latest Games",RGB(245,255,225),gFont);for(int k=0;k<4;k++)Rounded(dc,x+22+k*70,y+120,58,58,5,RGB(80+k*20,110+k*15,30));}
- if(i==1){Ellipse(dc,x+w/2-55,y+55,x+w/2+55,y+165);Rounded(dc,x+w/2-65,y+155,130,100,20,RGB(230,235,220));}
- if(i==2){Ellipse(dc,x+w/2-50,y+70,x+w/2+50,y+170);Rounded(dc,x+w/2-60,y+160,120,95,20,RGB(235,240,220));}
- if(i==3){Label(dc,x+35,y+65,L"⚙",RGB(255,255,255),gTitle);}
- if(i==4){Ellipse(dc,x+w/2-70,y+70,x+w/2,y+140);Ellipse(dc,x+w/2+10,y+70,x+w/2+80,y+140);Rounded(dc,x+w/2-75,y+145,170,75,15,RGB(220,235,205));}
+ Label(dc,r.right-255,40,L"AlliancePlayer",RGB(255,255,255),gTitle);Label(dc,r.right-255,78,L"1245  G",RGB(255,255,255),gFont);
+ Rounded(dc,r.right-112,26,82,82,8,RGB(225,155,25));Ellipse(dc,r.right-99,39,r.right-43,95);Rounded(dc,r.right-96,70,50,27,15,RGB(35,105,190));Ellipse(dc,r.right-84,50,r.right-75,59);Ellipse(dc,r.right-65,50,r.right-56,59);
+ int selected=(int)(gTileAnim+0.5f);if(selected<0)selected=0;if(selected>4)selected=4;int center=(r.right/2)-225;
+ const wchar_t* names[]={L"Power",L"Game Library",L"Dashboard",L"Settings",L"Social"};
+ for(int i=4;i>=0;i--){int rel=i-selected;int x=center+rel*245;int y=235+abs(rel)*25;int w=440-abs(rel)*48;int ht=355-abs(rel)*38;if(w<245)w=245;if(ht<220)ht=220;
+ Rounded(dc,x,y+ht+3,w,ht/3,14,RGB(95,100,95));RECT refl={x+2,y+ht+4,x+w-2,y+ht+ht/3};Gradient(dc,refl,RGB(155,165,150),RGB(75,78,78));
+ Rounded(dc,x,y,w,ht,16,tile);RECT gloss={x+2,y+2,x+w-2,y+ht/2};Gradient(dc,gloss,RGB(235,245,210),accent);Rounded(dc,x,y,w,ht,16,tile);
+ // Xbox-like pictograms drawn with GDI primitives
+ HPEN ip=CreatePen(PS_SOLID,7,RGB(242,246,230));HBRUSH ib=(HBRUSH)GetStockObject(NULL_BRUSH);auto op=SelectObject(dc,ip);auto ob=SelectObject(dc,ib);int cx=x+w/2,cy=y+ht/2-22;
+ if(i==0){RoundRect(dc,cx-62,cy-42,cx+62,cy+45,25,25);Ellipse(dc,cx-42,cy-18,cx-20,cy+4);Ellipse(dc,cx+20,cy-18,cx+42,cy+4);MoveToEx(dc,cx-32,cy+25,nullptr);LineTo(dc,cx+32,cy+25);}
+ else if(i==1){RoundRect(dc,cx-58,cy-45,cx+58,cy+48,12,12);for(int k=0;k<3;k++)LineTo(dc,cx-35+k*30,cy+20);}
+ else if(i==2){Ellipse(dc,cx-48,cy-48,cx+48,cy+48);MoveToEx(dc,cx-25,cy-25,nullptr);LineTo(dc,cx+25,cy+25);MoveToEx(dc,cx+25,cy-25,nullptr);LineTo(dc,cx-25,cy+25);}
+ else if(i==3){Ellipse(dc,cx-48,cy-48,cx+48,cy+48);Ellipse(dc,cx-17,cy-17,cx+17,cy+17);}
+ else{Ellipse(dc,cx-22,cy-48,cx+22,cy-4);Arc(dc,cx-58,cy-5,cx+58,cy+85,0,0,0,0);}
+ SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(ip);
+ Label(dc,x+22,y+ht-62,names[i],RGB(255,255,255),gTitle);
+ if(i==selected){HPEN sel=CreatePen(PS_SOLID,4,accent);auto old=SelectObject(dc,sel);auto oldb2=SelectObject(dc,ib);RoundRect(dc,x+2,y+2,x+w-2,y+ht-2,16,16);SelectObject(dc,oldb2);SelectObject(dc,old);DeleteObject(sel);}
  }
- Label(dc,34,r.bottom-58,L"←  →  Navigate     ENTER  Select     F1  Dashboard Style",RGB(255,255,255),gFont);Label(dc,r.right-78,r.bottom-62,L"X",accent,gTitle);
+ Label(dc,34,r.bottom-58,L"←  →  Navigate     ENTER  Select     F1  Switch dashboard theme",RGB(255,255,255),gFont);Label(dc,r.right-78,r.bottom-62,L"X",accent,gTitle);Label(dc,34,r.bottom-86,edition,RGB(255,255,255),gFont);
  EndPaint(h,&ps);return 0;}
 case WM_TIMER:if(w==ID_TIMER)Detect();else if(w==ID_TIMER+1){gTileAnim+=(gTile-gTileAnim)*0.28f;if(fabs(gTile-gTileAnim)<0.02f){gTileAnim=(float)gTile;KillTimer(h,ID_TIMER+1);}InvalidateRect(h,nullptr,FALSE);}return 0;
 case WM_COMMAND:
