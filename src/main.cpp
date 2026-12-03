@@ -29,7 +29,7 @@ static void SaveDashPath(){if(gDashPath&&gDashIndex>=0&&gDashIndex<3){gDashPaths
 static void SelectDash(int i){if(i<0||i>2)return;gDashIndex=i;SendMessageW(gDashCombo,CB_SETCURSEL,i,0);SetWindowTextW(gDashPath,gDashPaths[i].c_str());}
 static void LaunchDashboard(){std::wstring exe=Text(gXenia),dash=Text(gDashPath);if(!ExistingFile(exe)){Status(L"Select an existing Xenia executable.");return;}if(!ExistingFile(dash)){Status(L"Dashboard XEX file not found. Browse to a local file.");return;}auto dot=dash.find_last_of(L'.');if(dot==std::wstring::npos||_wcsicmp(dash.c_str()+dot,L".xex")!=0){Status(L"Selected dashboard file must have .xex extension.");return;}std::wstring cmd=L"\""+exe+L"\" \""+dash+L"\"";std::vector<wchar_t>b(cmd.begin(),cmd.end());b.push_back(0);STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(CreateProcessW(exe.c_str(),b.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);Status(L"XEX passed to Xenia; dashboard boot is build-dependent.");}else Status(L"CreateProcess failed. Check Xenia path.");}
 static std::wstring Base64(const std::wstring&s){DWORD n=0;const BYTE*p=reinterpret_cast<const BYTE*>(s.data());DWORD bytes=(DWORD)(s.size()*sizeof(wchar_t));CryptBinaryToStringW(p,bytes,CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,nullptr,&n);std::wstring o(n,L'\0');CryptBinaryToStringW(p,bytes,CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,o.data(),&n);if(n)o.resize(n-1);return o;}
-static void SpawnPS(const std::wstring&script){std::wstring cmd=L"powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand "+Base64(script);std::vector<wchar_t>b(cmd.begin(),cmd.end());b.push_back(0);STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(CreateProcessW(nullptr,b.data(),nullptr,nullptr,FALSE,CREATE_NEW_CONSOLE,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);}else Status(L"PowerShell could not be started.");}
+static void SpawnPS(const std::wstring&script){std::wstring wrapped=L"try {\\n"+script+L"\\n} catch { Write-Host \\"\\nERROR: \\" $_.Exception.Message -ForegroundColor Red } finally { Write-Host \\"\\nFinished.\\\"; Read-Host \\"Press Enter to close this window\\" }";std::wstring cmd=L"powershell.exe -NoExit -NoProfile -ExecutionPolicy Bypass -EncodedCommand "+Base64(wrapped);std::vector<wchar_t>b(cmd.begin(),cmd.end());b.push_back(0);STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(CreateProcessW(nullptr,b.data(),nullptr,nullptr,FALSE,CREATE_NEW_CONSOLE,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);}else Status(L"PowerShell could not be started.");}
 static void Download(){std::wstring ps=LR"PS($ErrorActionPreference='Stop'
 $d=Join-Path $env:LOCALAPPDATA 'AllianceX360\Emulator';New-Item -ItemType Directory -Force -Path $d|Out-Null
 $r=Invoke-RestMethod -Headers @{'User-Agent'='AllianceX360'} -Uri 'https://api.github.com/repos/xenia-canary/xenia-canary/releases/latest'
@@ -37,7 +37,7 @@ $a=$r.assets|Where-Object {$_.name -match '\.7z$'}|Select-Object -First 1
 if(!$a){throw 'No 7z asset in latest Canary release'}
 $p=Join-Path $d $a.name;Invoke-WebRequest -Headers @{'User-Agent'='AllianceX360'} -Uri $a.browser_download_url -OutFile $p
 $z=Get-Command 7z.exe -ErrorAction SilentlyContinue;if(!$z){$z=Get-Command 7z -ErrorAction SilentlyContinue}
-if(!$z){Write-Host 'Archive downloaded. Install 7-Zip, then extract:' $p;Start-Process explorer.exe $d;exit}
+if(!$z){Write-Host 'Archive downloaded. Install 7-Zip, then extract:' $p;Start-Process explorer.exe $d;return}
 & $z.Source x $p ('-o'+$d) -y;if($LASTEXITCODE){throw 'Extraction failed'}
 $e=Get-ChildItem $d -Recurse -Filter '*.exe'|Where-Object {$_.Name -match '^xenia.*\.exe$'}|Select-Object -First 1
 if(!$e){throw 'xenia executable not found'};Set-Content (Join-Path $d 'xenia-path.txt') $e.FullName;Write-Host 'Installed:' $e.FullName
@@ -48,7 +48,7 @@ if(!$a){throw 'Latest release has no AllianceX360.exe asset'}
 $tmp=Join-Path $env:TEMP ('AllianceX360-'+[guid]::NewGuid().ToString()+'.exe')
 Invoke-WebRequest -Headers @{'User-Agent'='AllianceX360'} -Uri $a.browser_download_url -OutFile $tmp
 Write-Host ('Release found: '+$r.tag_name);$yes=Read-Host 'Install update now? [Y/N]'
-if($yes -notmatch '^(Y|y)$'){Remove-Item $tmp -Force;exit}
+if($yes -notmatch '^(Y|y)$'){Remove-Item $tmp -Force;return}
 Stop-Process -Id $procId -Force;Start-Sleep -Seconds 2
 $backup=$app+'.old';if(Test-Path $backup){Remove-Item $backup -Force};Copy-Item $app $backup -Force
 try{Copy-Item $tmp $app -Force;Remove-Item $tmp -Force;Start-Process $app}catch{Copy-Item $backup $app -Force;throw}
