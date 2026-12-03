@@ -136,7 +136,8 @@ int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR,int show){
     if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return (int)m.wParam;
 }
 ){Remove-Item $tmp -Force; Write-Host 'Update cancelled'; exit}
-Wait-Process -Id $pidToWait
+Stop-Process -Id $pidToWait -Force
+Wait-Process -Id $pidToWait -ErrorAction SilentlyContinue
 $backup=$app+'.old'
 if(Test-Path $backup){Remove-Item $backup -Force}
 Copy-Item -LiteralPath $app -Destination $backup -Force
