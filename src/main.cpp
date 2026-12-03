@@ -2,6 +2,7 @@
 #include <commdlg.h>
 #include <string>
 #include <vector>
+#include <fstream>
 #include <wincrypt.h>
 #include <shlobj.h>
 
@@ -38,6 +39,8 @@ static std::wstring GetText(HWND h) {
     return s;
 }
 static void SetStatus(const wchar_t* s) { SetWindowTextW(gStatus, s); }
+static std::wstring InstalledPathFile(){wchar_t a[MAX_PATH]{};SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,a);std::wstring p=a;p+=L\"\\\\AllianceX360\\\\Emulator\\\\xenia-path.txt\";return p;}
+static void DetectInstalled(){std::wifstream f(InstalledPathFile());std::wstring p;if(f&&std::getline(f,p)&&!p.empty()&&GetFileAttributesW(p.c_str())!=INVALID_FILE_ATTRIBUTES){SetWindowTextW(gXeniaEdit,p.c_str());SetStatus(L\"Xenia Canary установлена и путь заполнен автоматически.\");}}
 static std::wstring Base64(const std::wstring& s) {
  DWORD needed=0;
  CryptBinaryToStringW(reinterpret_cast<const BYTE*>(s.data()),(DWORD)(s.size()*sizeof(wchar_t)),CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,nullptr,&needed);
@@ -127,7 +130,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CTLCOLOREDIT: {
         HDC dc=(HDC)wp; SetTextColor(dc,TEXT); SetBkColor(dc,PANEL); return (LRESULT)GetStockObject(WHITE_BRUSH);
     }
-    case WM_DESTROY: if(gFont) DeleteObject(gFont); PostQuitMessage(0); return 0;
+    case WM_DESTROY: KillTimer(hwnd,1); if(gFont) DeleteObject(gFont); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(hwnd,msg,wp,lp);
 }
