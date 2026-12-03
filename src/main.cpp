@@ -79,7 +79,19 @@ case WM_CREATE:
  gStatus=Make(h,L"STATIC",L"Ready · Choose a dashboard profile or game",WS_CHILD|WS_VISIBLE,0,36,602,628,26);
  LoadSettings();SelectDash(gDashIndex);SetTimer(h,ID_TIMER,1500,nullptr);return 0;
 case WM_ERASEBKGND:return 1;
-case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);Gradient(dc,r,RGB(20,54,10),RGB(14,22,32));Rounded(dc,20,20,r.right-40,78,18,RGB(34,76,23));Label(dc,38,31,L"AllianceX360",RGB(239,249,221),gTitle);Label(dc,40,67,L"YOUR XBOX 360 GAME HUB",RGB(188,220,160),gFont);Rounded(dc,20,96,r.right-40,398,22,RGB(32,43,38));Rounded(dc,28,102,r.right-56,66,16,RGB(58,91,36));Label(dc,44,117,L"MY XBOX  ·  GAME LIBRARY",RGB(242,250,226),gTitle);Rounded(dc,28,480,r.right-56,42,12,RGB(18,28,22));Label(dc,44,492,L"ALLIANCEX360  /  XENIA CANARY INTEGRATION",RGB(169,201,146),gFont);EndPaint(h,&ps);return 0;}
+case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);
+ Gradient(dc,r,RGB(104,145,35),RGB(78,82,82));
+ RECT sky={0,0,r.right,(int)(r.bottom*0.60)};Gradient(dc,sky,RGB(70,112,12),RGB(145,164,119));
+ RECT floor={0,(int)(r.bottom*0.57),r.right,r.bottom};Gradient(dc,floor,RGB(75,75,75),RGB(145,145,145));
+ HPEN haze=CreatePen(PS_SOLID,1,RGB(125,151,87));HBRUSH none=(HBRUSH)GetStockObject(NULL_BRUSH);auto op=SelectObject(dc,haze);auto ob=SelectObject(dc,none);
+ for(int k=0;k<8;k++){int x=(k*137+35)%(r.right>40?r.right-40:1),y=45+(k*53)%((r.bottom*5/10)>1?r.bottom*5/10:1);Ellipse(dc,x,y,x+22+k%3*12,y+22+k%3*12);}
+ SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(haze);
+ Rounded(dc,r.right/2-70,220,340,220,14,RGB(95,133,28));Rounded(dc,r.right/2-30,190,360,250,14,RGB(115,155,35));Rounded(dc,65,155,430,330,16,RGB(130,174,38));
+ RECT shine={66,156,494,265};Gradient(dc,shine,RGB(238,247,218),RGB(166,205,83));
+ Label(dc,24,20,L"Game Marketplace",RGB(195,210,171),gFont);Label(dc,24,48,L"Inside Xbox",RGB(220,232,201),gFont);Label(dc,24,80,L"Friends",RGB(239,245,226),gTitle);Label(dc,10,121,L"■",RGB(246,255,225),gFont);Label(dc,24,119,L"My Xbox",RGB(255,255,255),gTitle);
+ Label(dc,r.right-300,35,L"AlliancePlayer",RGB(255,255,255),gTitle);Label(dc,r.right-300,70,L"4950  G",RGB(235,245,220),gFont);
+ Label(dc,80,440,L"Game Library",RGB(255,255,255),gTitle);Label(dc,80,470,L"Launch games and manage Xenia",RGB(224,235,201),gFont);Label(dc,80,r.bottom-42,L"A   Select",RGB(255,255,255),gTitle);Label(dc,r.right-72,r.bottom-46,L"X",RGB(165,210,75),gTitle);
+ EndPaint(h,&ps);return 0;}
 case WM_TIMER:if(w==ID_TIMER)Detect();return 0;
 case WM_COMMAND:
  if(LOWORD(w)==ID_DASHCOMBO&&HIWORD(w)==CBN_SELCHANGE){SaveDashPath();SelectDash((int)SendMessageW(gDashCombo,CB_GETCURSEL,0,0));SaveSettings();return 0;}
