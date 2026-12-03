@@ -40,7 +40,7 @@ static std::wstring Base64(const std::wstring& s) {
  CryptBinaryToStringW(reinterpret_cast<const BYTE*>(s.data()),(DWORD)(s.size()*sizeof(wchar_t)),CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,nullptr,&needed);
  std::wstring out(needed,L'\0');
  CryptBinaryToStringW(reinterpret_cast<const BYTE*>(s.data()),(DWORD)(s.size()*sizeof(wchar_t)),CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,out.data(),&needed);
- out.resize(needed); return out;
+ if(needed) out.resize(needed-1); return out;
 }
 static void DownloadXenia() {
  std::wstring script=LR"PS($ErrorActionPreference='Stop'
