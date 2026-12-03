@@ -1,8 +1,8 @@
-name: Windows x64 build
+name: Windows x64 build and auto-release
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
@@ -28,7 +28,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Publish a fresh version automatically after each successful push to main.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: windows-latest
     permissions:
@@ -39,7 +40,12 @@ jobs:
         with:
           name: AllianceX360-windows-x64
           path: release
-      - name: Publish GitHub Release
+      - name: Create GitHub Release and attach executable
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: AllianceX360 v0.1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           files: release/AllianceX360.exe
+          generate_release_notes: true
+          make_latest: true
