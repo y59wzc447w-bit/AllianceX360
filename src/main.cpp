@@ -12,7 +12,7 @@
 
 static HWND gXenia=nullptr, gGame=nullptr, gStatus=nullptr;
 static HFONT gFont=nullptr;
-enum { ID_BX=101, ID_BG=102, ID_RUN=103, ID_DL=104, ID_TIMER=105 };
+enum { ID_BX=101, ID_BG=102, ID_RUN=103, ID_DL=104, ID_TIMER=105, ID_UPDATE=106 };
 
 static std::wstring Text(HWND h) {
     int n=GetWindowTextLengthW(h);
@@ -88,6 +88,77 @@ Write-Host 'Installed:' $e.FullName
         CloseHandle(pi.hThread); CloseHandle(pi.hProcess); Status(L"Скачивание запущено; после установки путь определится автоматически.");
     } else Status(L"Не удалось запустить PowerShell.");
 }
+static void SelfUpdate(){
+    wchar_t current[MAX_PATH]{};
+    GetModuleFileNameW(nullptr,current,MAX_PATH);
+    std::wstring path=current;
+    std::wstring escaped;
+    for(wchar_t ch:path){ if(ch==L'\'') escaped+=L"''"; else escaped+=ch; }
+    std::wstring ps=L"$ErrorActionPreference='Stop'\n";
+    ps+=L"$app='"+escaped+L"'\n";
+    ps+=L"$pidToWait="+std::to_wstring(GetCurrentProcessId())+L"\n";
+    ps+=LR"PS($r=Invoke-RestMethod -Headers @{'User-Agent'='AllianceX360'} -Uri 'https://api.github.com/repos/y59wzc447w-bit/AllianceX360/releases/latest'
+$a=$r.assets | Where-Object name -eq 'AllianceX360.exe' | Select-Object -First 1
+if(!$a){throw 'Latest release has no AllianceX360.exe asset'}
+$tmp=Join-Path $env:TEMP ('AllianceX360-update-'+[guid]::NewGuid().ToString()+'.exe')
+Invoke-WebRequest -Headers @{'User-Agent'='AllianceX360'} -Uri $a.browser_download_url -OutFile $tmp
+Write-Host ('Latest release: '+$r.tag_name)
+Write-Host 'Update downloaded. The launcher will close and be replaced, then restart.'
+$answer=Read-Host 'Install update now? [Y/N]'
+if($answer -notmatch '^(Y|y|YES|yes)(HWND h,UINT m,WPARAM w,LPARAM l){
+    switch(m){
+    case WM_CREATE:
+        gFont=CreateFontW(18,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+        Make(h,L"STATIC",L"AllianceX360",WS_CHILD|WS_VISIBLE,0,24,18,400,32);
+        Make(h,L"STATIC",L"Путь к Xenia",WS_CHILD|WS_VISIBLE,0,24,66,300,22);
+        gXenia=Make(h,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,0,24,90,500,32);
+        Make(h,L"BUTTON",L"Обзор…",WS_CHILD|WS_VISIBLE,ID_BX,540,90,110,32);
+        Make(h,L"STATIC",L"Файл игры (XEX / ISO / XCP)",WS_CHILD|WS_VISIBLE,0,24,142,400,22);
+        gGame=Make(h,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,0,24,166,500,32);
+        Make(h,L"BUTTON",L"Обзор…",WS_CHILD|WS_VISIBLE,ID_BG,540,166,110,32);
+        Make(h,L"BUTTON",L"Скачать / установить Xenia Canary",WS_CHILD|WS_VISIBLE,ID_DL,24,220,626,38);
+        Make(h,L"BUTTON",L"ЗАПУСТИТЬ ИГРУ",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,ID_RUN,24,270,626,42);
+        Make(h,L"BUTTON",L"Проверить / установить обновление AllianceX360",WS_CHILD|WS_VISIBLE,ID_UPDATE,24,322,626,38);
+        gStatus=Make(h,L"STATIC",L"Выберите Xenia или скачайте Canary.",WS_CHILD|WS_VISIBLE,0,24,370,626,42);
+        SetTimer(h,ID_TIMER,1500,nullptr); return 0;
+    case WM_TIMER: if(w==ID_TIMER) Detect(); return 0;
+    case WM_COMMAND:
+        if(LOWORD(w)==ID_BX){auto p=Browse(h,L"Executable (*.exe)\0*.exe\0All files\0*.*\0\0",L"Выберите Xenia");if(!p.empty())SetWindowTextW(gXenia,p.c_str());return 0;}
+        if(LOWORD(w)==ID_BG){auto p=Browse(h,L"Game files\0*.xex;*.iso;*.xcp\0All files\0*.*\0\0",L"Выберите игру");if(!p.empty())SetWindowTextW(gGame,p.c_str());return 0;}
+        if(LOWORD(w)==ID_RUN){Run();return 0;} if(LOWORD(w)==ID_DL){Download();return 0;} if(LOWORD(w)==ID_UPDATE){SelfUpdate();return 0;} break;
+    case WM_DESTROY: KillTimer(h,ID_TIMER); if(gFont)DeleteObject(gFont); PostQuitMessage(0); return 0;
+    }
+    return DefWindowProcW(h,m,w,l);
+}
+int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR,int show){
+    WNDCLASSW c{}; c.lpfnWndProc=Proc;c.hInstance=i;c.lpszClassName=L"AllianceX360Main";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&c);
+    HWND h=CreateWindowW(c.lpszClassName,L"AllianceX360",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,700,490,nullptr,nullptr,i,nullptr);
+    if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return (int)m.wParam;
+}
+){Remove-Item $tmp -Force; Write-Host 'Update cancelled'; exit}
+Wait-Process -Id $pidToWait
+$backup=$app+'.old'
+if(Test-Path $backup){Remove-Item $backup -Force}
+Copy-Item -LiteralPath $app -Destination $backup -Force
+try {
+ Copy-Item -LiteralPath $tmp -Destination $app -Force
+ Remove-Item $tmp -Force
+ Start-Process -FilePath $app
+ Write-Host 'Updated and restarted.'
+} catch {
+ Copy-Item -LiteralPath $backup -Destination $app -Force
+ throw
+}
+)PS";
+    std::wstring cmd=L"powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand "+Base64(ps);
+    std::vector<wchar_t> b(cmd.begin(),cmd.end()); b.push_back(0);
+    STARTUPINFOW si{}; si.cb=sizeof(si); PROCESS_INFORMATION pi{};
+    if(CreateProcessW(nullptr,b.data(),nullptr,nullptr,FALSE,CREATE_NEW_CONSOLE,nullptr,nullptr,&si,&pi)){
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        Status(L"Проверка обновления запущена в PowerShell. Подтвердите установку там.");
+    } else Status(L"Не удалось запустить обновление.");
+}
+
 static LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
     case WM_CREATE:
