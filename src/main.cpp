@@ -96,21 +96,26 @@ case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r
  const wchar_t* nav[]={L"Inside Xbox",L"Friends",L"Video & Music Marketplace",L"Game Marketplace",L"My Xbox"};for(int i=0;i<5;i++)Label(dc,34,28+i*29,nav[i],i==4?RGB(255,255,255):RGB(218,231,201),i==4?gTitle:gFont);Label(dc,18,164,L"■",RGB(255,255,255),gFont);
  Label(dc,r.right-255,40,L"AlliancePlayer",RGB(255,255,255),gTitle);Label(dc,r.right-255,78,L"1245  G",RGB(255,255,255),gFont);
  Rounded(dc,r.right-112,26,82,82,8,RGB(225,155,25));Ellipse(dc,r.right-99,39,r.right-43,95);Rounded(dc,r.right-96,70,50,27,15,RGB(35,105,190));Ellipse(dc,r.right-84,50,r.right-75,59);Ellipse(dc,r.right-65,50,r.right-56,59);
- int selected=(int)(gTileAnim+0.5f);if(selected<0)selected=0;if(selected>4)selected=4;int center=(r.right/2)-225;
- const wchar_t* names[]={L"Power",L"Game Library",L"Dashboard",L"Settings",L"Social"};
- for(int i=4;i>=0;i--){int rel=i-selected;int x=center+rel*245;int y=235+abs(rel)*25;int w=440-abs(rel)*48;int ht=355-abs(rel)*38;if(w<245)w=245;if(ht<220)ht=220;
- Rounded(dc,x,y+ht+3,w,ht/3,14,RGB(95,100,95));RECT refl={x+2,y+ht+4,x+w-2,y+ht+ht/3};Gradient(dc,refl,RGB(155,165,150),RGB(75,78,78));
- Rounded(dc,x,y,w,ht,16,tile);RECT gloss={x+2,y+2,x+w-2,y+ht/2};Gradient(dc,gloss,RGB(235,245,210),accent);Rounded(dc,x,y,w,ht,16,tile);
- // Xbox-like pictograms drawn with GDI primitives
- HPEN ip=CreatePen(PS_SOLID,7,RGB(242,246,230));HBRUSH ib=(HBRUSH)GetStockObject(NULL_BRUSH);auto op=SelectObject(dc,ip);auto ob=SelectObject(dc,ib);int cx=x+w/2,cy=y+ht/2-22;
- if(i==0){RoundRect(dc,cx-62,cy-42,cx+62,cy+45,25,25);Ellipse(dc,cx-42,cy-18,cx-20,cy+4);Ellipse(dc,cx+20,cy-18,cx+42,cy+4);MoveToEx(dc,cx-32,cy+25,nullptr);LineTo(dc,cx+32,cy+25);}
- else if(i==1){RoundRect(dc,cx-58,cy-45,cx+58,cy+48,12,12);for(int k=0;k<3;k++)LineTo(dc,cx-35+k*30,cy+20);}
- else if(i==2){Ellipse(dc,cx-48,cy-48,cx+48,cy+48);MoveToEx(dc,cx-25,cy-25,nullptr);LineTo(dc,cx+25,cy+25);MoveToEx(dc,cx+25,cy-25,nullptr);LineTo(dc,cx-25,cy+25);}
- else if(i==3){Ellipse(dc,cx-48,cy-48,cx+48,cy+48);Ellipse(dc,cx-17,cy-17,cx+17,cy+17);}
- else{Ellipse(dc,cx-22,cy-48,cx+22,cy-4);Arc(dc,cx-58,cy-5,cx+58,cy+85,0,0,0,0);}
- SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(ip);
- Label(dc,x+22,y+ht-62,names[i],RGB(255,255,255),gTitle);
- if(i==selected){HPEN sel=CreatePen(PS_SOLID,4,accent);auto old=SelectObject(dc,sel);auto oldb2=SelectObject(dc,ib);RoundRect(dc,x+2,y+2,x+w-2,y+ht-2,16,16);SelectObject(dc,oldb2);SelectObject(dc,old);DeleteObject(sel);}
+ int selected=(int)(gTileAnim+0.5f);if(selected<0)selected=0;if(selected>4)selected=4;
+ const wchar_t* names[]={L"Power",L"Game Library",L"Video & Music",L"Settings",L"Social"};
+ // NXE-style carousel: dashboard content is drawn inside each card, not as detached icons.
+ for(int i=4;i>=0;i--){int rel=i-selected;int x=38+rel*270;int y=252+abs(rel)*25;int w=(rel==0?465:350-abs(rel)*18);int ht=(rel==0?350:270-abs(rel)*15);if(w<245)w=245;if(ht<210)ht=210;
+ COLORREF card=tile;if(gDashIndex==0)card=RGB(32,100,177);if(gDashIndex==2)card=RGB(38,48,58);
+ // subtle reflection beneath the tile
+ Rounded(dc,x,y+ht+5,w,ht/4,13,RGB(95,102,95));RECT refl={x+2,y+ht+6,x+w-2,y+ht+ht/4};Gradient(dc,refl,RGB(145,155,145),RGB(75,78,78));
+ Rounded(dc,x,y,w,ht,16,card);RECT gloss={x+2,y+2,x+w-2,y+ht/2};Gradient(dc,gloss,RGB(235,245,210),accent);
+ // selected Power card has profile, gamerscore and recent game thumbnails, matching the reference composition
+ if(i==0){Label(dc,x+22,y+34,L"AL",RGB(255,255,255),gTitle);Label(dc,x+22,y+78,L"1245  G",RGB(255,255,255),gTitle);Label(dc,x+22,y+145,L"Latest Games",RGB(255,255,255),gFont);
+   for(int k=0;k<4;k++){int gx=x+22+k*66;Rounded(dc,gx,y+185,58,58,5,RGB(65+k*27,95+k*20,35+k*15));Label(dc,gx+8,y+204,k==0?L"N":k==1?L"S":k==2?L"22":L"G",RGB(255,255,255),gTitle);}
+   Label(dc,x+22,y+ht-42,L"Power",RGB(255,255,255),gTitle);
+   // stylized avatar overlapping card's right side
+   Ellipse(dc,x+w-145,y+42,x+w-55,y+132);Rounded(dc,x+w-166,y+120,132,142,24,RGB(35,105,205));Ellipse(dc,x+w-126,y+73,x+w-117,y+82);Ellipse(dc,x+w-91,y+73,x+w-82,y+82);Arc(dc,x+w-122,y+91,x+w-86,y+116,0,0,0,0);
+ }else if(i==1){int cx=x+w/2,cy=y+ht/2-12; // controller icon
+   Rounded(dc,cx-82,cy-42,cx+82,cy+48,24,RGB(225,232,218));Rounded(dc,cx-48,cy-12,cx-12,cy+4,4,card);Ellipse(dc,cx+32,cy-22,cx+52,cy-2);Ellipse(dc,cx+54,cy+2,cx+74,cy+22);Label(dc,x+18,y+ht-42,L"Game Library",RGB(255,255,255),gTitle);
+ }else if(i==2){int cx=x+w/2,cy=y+ht/2-15;Ellipse(dc,cx-48,cy-48,cx+48,cy+48);Ellipse(dc,cx-18,cy-18,cx+18,cy+18);Label(dc,x+18,y+ht-42,L"Video & Music",RGB(255,255,255),gTitle);
+ }else if(i==3){int cx=x+w/2,cy=y+ht/2-15;Ellipse(dc,cx-50,cy-50,cx+50,cy+50);Ellipse(dc,cx-18,cy-18,cx+18,cy+18);Label(dc,x+18,y+ht-42,L"Settings",RGB(255,255,255),gTitle);
+ }else{int cx=x+w/2,cy=y+ht/2-20;Ellipse(dc,cx-28,cy-55,cx+28,cy+1);Arc(dc,cx-68,cy,cx+68,cy+105,0,0,0,0);Label(dc,x+18,y+ht-42,L"Social",RGB(255,255,255),gTitle);}
+ if(i==selected){HPEN sel=CreatePen(PS_SOLID,4,accent);HBRUSH nb=(HBRUSH)GetStockObject(NULL_BRUSH);auto op=SelectObject(dc,sel);auto ob=SelectObject(dc,nb);RoundRect(dc,x+2,y+2,x+w-2,y+ht-2,16,16);SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(sel);}
  }
  Label(dc,34,r.bottom-58,L"←  →  Navigate     ENTER  Select     F1  Switch dashboard theme",RGB(255,255,255),gFont);Label(dc,r.right-78,r.bottom-62,L"X",accent,gTitle);Label(dc,34,r.bottom-86,edition,RGB(255,255,255),gFont);
  EndPaint(h,&ps);return 0;}
