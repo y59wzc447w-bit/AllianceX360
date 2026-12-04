@@ -30,6 +30,17 @@ inline int32_t SignExtend16(uint32_t value) {
   return static_cast<int16_t>(value & 0xffffu);
 }
 
+inline bool BranchCondition(PpcState& s, uint32_t bo, uint32_t bi) {
+  bool ctrOk = true;
+  if ((bo & 4u) == 0) {
+    --s.ctr;
+    ctrOk = ((s.ctr != 0u) == ((bo & 2u) != 0));
+  }
+  const bool crBit = ((s.cr >> (31u - bi)) & 1u) != 0;
+  const bool crOk = (bo & 16u) != 0 || crBit == ((bo & 8u) != 0);
+  return ctrOk && crOk;
+}
+
 inline StepStatus Step(PpcState& s, const ReadWord& read,
                        const WriteWord& write) {
   uint32_t insn = 0;
