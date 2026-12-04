@@ -1366,6 +1366,9 @@ struct PersistentGuestSession {
  alliance::runtime::BootResult result{};
  std::filesystem::path title;
  uint32_t threadId=0;
+ uint64_t executedInstructions=0;
+ bool executionStopped=false;
+ std::wstring stopReason;
 };
 static std::unique_ptr<PersistentGuestSession> gGuestSession;
 
@@ -1551,7 +1554,7 @@ static void Launch(){
   auto*thread=session.scheduler.thread(result.threadId);
   alliance::runtime::PpcCore cpu;
   constexpr uint32_t DiagnosticInstructionBudget=20000;
-  uint32_t executed=0;std::wstring stop=L"Instruction budget exhausted (diagnostic smoke-run only).";
+  uint32_t executed=0;std::wstring stop=L"Diagnostic budget exhausted; retained guest thread is ready for timer-driven execution.";
   if(thread){
    thread->state=alliance::kernel::ThreadState::Ready;
    auto*current=session.scheduler.schedule();
@@ -1567,6 +1570,7 @@ static void Launch(){
     }
    }else stop=L"Scheduler had no runnable guest thread.";
   }else stop=L"Created guest thread could not be retrieved.";
+  session.executedInstructions=executed;
   report+=L"Diagnostic PPC steps: "+std::to_wstring(executed)+L"\nStop reason: "+stop+L"\n\n";
   report+=L"Guest memory, scheduler, and thread context are retained in the active session after this bounded diagnostic. The UI does not yet resume execution on a frame/timer loop; retail Dashboard/game compatibility is not claimed.";
  }else{
@@ -1604,6 +1608,27 @@ case WM_TIMER:
  if(w==1){double target=double(gCarouselIndex);double delta=target-gCarouselPosition;if(std::abs(delta)<0.015){gCarouselPosition=target;gCarouselAnimating=false;KillTimer(h,1);}else gCarouselPosition+=delta*0.24;InvalidateRect(h,nullptr,FALSE);return 0;}
  if(w==2){
   PollGuideButton(h);
+  // Execute a bounded PPC slice on each UI timer tick, keeping the dashboard responsive.
+  if(gGuestSession&&!gGuestSession->executionStopped){
+   auto& guest=*gGuestSession;
+   auto* thread=guest.scheduler.thread(guest.threadId);
+   if(thread&&thread->state==alliance::kernel::ThreadState::Running){
+    alliance::runtime::PpcCore cpu;
+    constexpr uint32_t GuestSliceBudget=500;
+    for(uint32_t slice=0;slice<GuestSliceBudget;++slice){
+     auto dispatch=guest.linker.dispatch(thread->context.pc,thread->context,guest.memory);
+     if(dispatch==alliance::runtime::ImportDispatchStatus::Handled){++guest.executedInstructions;continue;}
+     if(dispatch==alliance::runtime::ImportDispatchStatus::NotImplemented){guest.stopReason=L"Guest stopped at an unimplemented Xbox import.";guest.executionStopped=true;break;}
+     auto step=cpu.step(thread->context,guest.memory);
+     if(step.status==alliance::runtime::CpuStatus::MemoryFault){guest.stopReason=L"Guest stopped on PPC memory fault.";guest.executionStopped=true;break;}
+     if(step.status==alliance::runtime::CpuStatus::UnsupportedInstruction){guest.stopReason=L"Guest stopped on unsupported PPC instruction.";guest.executionStopped=true;break;}
+     ++guest.executedInstructions;
+    }
+    if(guest.executionStopped)SetStatus(guest.stopReason.c_str());
+   }else if(thread&&thread->state!=alliance::kernel::ThreadState::Terminated){
+    guest.stopReason=L"Guest thread is not runnable.";guest.executionStopped=true;SetStatus(guest.stopReason.c_str());
+   }
+  }
   DWORD now=GetTickCount();if(now-gControllerLastPoll<45)return 0;gControllerLastPoll=now;
   XINPUT_STATE state{};DWORD found=DWORD(-1);
   if(gControllerIndex< XUSER_MAX_COUNT&&XInputGetState(gControllerIndex,&state)==ERROR_SUCCESS)found=gControllerIndex;
