@@ -1,0 +1,54 @@
+name: Windows build and release
+
+on:
+  push:
+    branches:
+      - main
+      - feature/xenia-engine-integration
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          $exe = "build/Release/AllianceX360.exe"
+          if (!(Test-Path $exe)) {
+            throw "Expected executable not found: $exe"
+          }
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AllianceX360-Windows-x64
+          path: build/Release/AllianceX360.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: AllianceX360 ${{ github.ref_name }}
+          generate_release_notes: true
+          files: build/Release/AllianceX360.exe
