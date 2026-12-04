@@ -32,7 +32,7 @@ jobs:
 
   release:
     # Publish a fresh version automatically after each successful push to main.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
     needs: build
     runs-on: windows-latest
     permissions:
@@ -49,6 +49,6 @@ jobs:
           tag_name: v0.1.${{ github.run_number }}
           name: AllianceX360 v0.1.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          files: release/AllianceX360.exe
+          files: |\n            release/AllianceX360.exe\n            release/AllianceDashboard.exe
           generate_release_notes: true
           make_latest: true
