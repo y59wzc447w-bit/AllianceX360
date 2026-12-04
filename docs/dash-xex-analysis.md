@@ -7,6 +7,8 @@ This note records metadata parsed directly from the user-supplied `dash(2).xex` 
 | Field | Value |
 |---|---:|
 | Magic | `XEX2` |
+| Module flags | `0x00000001` |
+| PE data offset | `0x00004000` |
 | Optional-header count | 16 |
 | Security header offset | `0x00000118` |
 | Security header size | `0x00001774` |
@@ -14,34 +16,43 @@ This note records metadata parsed directly from the user-supplied `dash(2).xex` 
 | Guest load address | `0x92000000` |
 | Entry point | `0x92146DC8` |
 | Security page descriptors | 234 |
-| Title ID | `0xFFFE07D1` (Xbox 360 Dashboard) |
-| File-format encryption type | 1 |
-| File-format compression type | 2 |
+| Title ID (execution-info optional header) | `0xFFFE07D1` |
+| Encryption type | 1 |
+| Compression type | 2 |
 
-The XEX2 file-format metadata identifies encryption type 1 and compression type 2. The current AllianceX360 extractor intentionally supports only unencrypted images and no-compression/basic-compression layouts, so it cannot extract this image yet. The public XEX2 format reference identifies the payload as a potentially AES-encrypted and LZX-compressed PE image, and lists import libraries as ordinal-based imports. See the format reference: https://reverseengineering.wiki/index.php/Format:XEX2_(Xbox_360_executable).
+The execution-info optional header is at `0x1BCC`; its title ID field is `0xFFFE07D1`. The file-format-info optional header is at `0x1A60`; its encryption and compression fields are 16-bit big-endian values.
+
+The XEX2 file-format metadata identifies encryption type 1 and compression type 2 (Normal/LZX). The current AllianceX360 extractor supports only unencrypted images and no-compression/basic-compression layouts, so it cannot extract this image yet. The public XEX2 format reference documents the encrypted/compressed PE wrapper and optional-header layout: https://reverseengineering.wiki/index.php/Format:XEX2_(Xbox_360_executable).
 
 ## Import-library directory
 
-The import-library header reports:
-- Total directory size: `0x1334`
-- String-table size: `0x30`
+The import-library directory begins at `0x2CCC` and reports:
+- Total directory size: `0x1334` bytes
+- String-table size: `0x30` bytes
 - String-table entry count: 4
 - Four library records
-- Total import descriptor entries across those records: 1,150
+- Total import descriptor entries: 1,150
 
-The four strings in the string table, in order, are:
+The string table contains, in order:
 1. `xam.xex`
 2. `xboxkrnl.exe`
 3. `xam.xex`
 4. `xboxkrnl.exe`
 
-The four library records contain raw name-index values `0, 1, 1, 2` and import counts `86, 83, 433, 548`. Because the name-index values do not form a simple one-to-one sequence with the four string-table entries, keep the raw indices visible in diagnostics until the association is independently confirmed. Do not silently infer ordinals from the descriptor addresses.
+The four library records resolve their 16-bit name indices as follows:
 
-The descriptors themselves contain guest virtual addresses. They are not ordinal values. To obtain the imported ordinal and function-thunk address, the loader must map the decrypted/decompressed PE image and read the import record at each descriptor address.
+| Record | Name index | Library | Version | Minimum version | Import records |
+|---:|---:|---|---:|---:|---:|
+| 1 | 0 | `xam.xex` | `0x201DDD00` | `0x2023EF00` | 86 |
+| 2 | 1 | `xboxkrnl.exe` | `0x201DDD00` | `0x2023EF00` | 83 |
+| 3 | 1 | `xboxkrnl.exe` | `0x201DDD00` | `0x2023EF00` | 433 |
+| 4 | 2 | `xam.xex` | `0x2023EF00` | `0x2023EF00` | 548 |
+
+The descriptor entries contain guest virtual addresses. They are not ordinal values. To obtain imported ordinals and function-thunk addresses, the loader must first decrypt/decompress and map the PE image, then parse each import descriptor in guest memory. Therefore, the 1,150 entries are confirmed import-descriptor references, not 1,150 resolved function names.
 
 ## Static-library directory
 
-The static-library header has size `0x104`, containing 16 records. Names decoded from the fixed-width records:
+The static-library directory begins at `0x1AB8`, has size `0x104`, and contains 16 fixed-width records:
 
 - `XAPILIB`
 - `LIBCMT`
@@ -60,16 +71,16 @@ The static-library header has size `0x104`, containing 16 records. Names decoded
 - `XGRAPHC`
 - `XHV`
 
-The static-library records are useful for identifying major dashboard subsystems, but they are not a substitute for the runtime import table.
+These names identify linked subsystem/library families; they are not proof that corresponding runtime services are implemented.
 
 ## Work required before the dashboard can boot
 
-1. Implement and test retail XEX decryption and Normal/LZX decompression (or a separately licensed, independently implemented equivalent).
+1. Implement and test retail XEX key handling/decryption and Normal/LZX decompression as independently implemented components.
 2. Extract and validate the PE image, then map it at the guest load address.
 3. Read each import record at its guest descriptor address and decode library/type/ordinal/thunk information.
-4. Resolve the actual imports against the Xbox Kernel and XAM export tables.
+4. Resolve actual imports against the Xbox Kernel and XAM export tables.
 5. Implement the required handlers and supporting XUI, graphics, filesystem, profile, and system services incrementally.
-6. Add a regression test using this XEX's public metadata and import-directory bounds; keep the proprietary payload out of the repository.
+6. Add regression tests for the XEX header, execution-info, import-directory bounds, and library-record decoding. Keep the proprietary executable payload out of the repository.
 
 ## Accuracy note
 
