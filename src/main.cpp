@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <fstream>
 #include <cstdint>
+#include <array>
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
@@ -47,6 +48,42 @@ public:
   return false;
  }
  size_t regionCount()const{return regions_.size();}
+};
+}
+
+// CPU/thread kernel scaffolding. Contexts are data-only until a PPC interpreter exists.
+namespace alliance::kernel {
+enum class ThreadState : uint8_t { Ready, Running, Suspended, Terminated };
+struct PpcContext {
+ std::array<uint64_t,32> gpr{};
+ std::array<double,32> fpr{};
+ uint32_t pc=0,lr=0,ctr=0,cr=0,xer=0,fpscr=0;
+};
+struct Thread {
+ uint32_t id=0,priority=0;
+ ThreadState state=ThreadState::Ready;
+ PpcContext context{};
+};
+class Scheduler {
+ std::vector<Thread> threads_;
+ uint32_t nextId_=1,currentId_=0;
+ Thread* find(uint32_t id){for(auto& t:threads_)if(t.id==id)return &t;return nullptr;}
+public:
+ uint32_t create(uint32_t priority,const PpcContext& initial={}){
+  if(nextId_==0)return 0;
+  Thread t{};t.id=nextId_++;t.priority=priority;t.context=initial;t.state=ThreadState::Ready;
+  try{threads_.push_back(t);}catch(...){return 0;}return t.id;
+ }
+ bool suspend(uint32_t id){auto*t=find(id);if(!t||t->state==ThreadState::Terminated)return false;t->state=ThreadState::Suspended;if(currentId_==id)currentId_=0;return true;}
+ bool resume(uint32_t id){auto*t=find(id);if(!t||t->state!=ThreadState::Suspended)return false;t->state=ThreadState::Ready;return true;}
+ bool terminate(uint32_t id){auto*t=find(id);if(!t||t->state==ThreadState::Terminated)return false;t->state=ThreadState::Terminated;if(currentId_==id)currentId_=0;return true;}
+ Thread* schedule(){
+  if(auto*cur=find(currentId_);cur&&cur->state==ThreadState::Running)cur->state=ThreadState::Ready;
+  Thread*best=nullptr;for(auto&t:threads_)if(t.state==ThreadState::Ready&&(!best||t.priority<best->priority||(t.priority==best->priority&&t.id<best->id)))best=&t;
+  if(best){best->state=ThreadState::Running;currentId_=best->id;}else currentId_=0;return best;
+ }
+ Thread* current(){return find(currentId_);}
+ size_t count()const{return threads_.size();}
 };
 }
 enum { ID_MODE_BLADES=101, ID_MODE_NXE=102, ID_MODE_METRO=103, ID_ADD=104, ID_LAUNCH=105, ID_LIST=106, ID_REMOVE=107, ID_RUNTIME=108 };
