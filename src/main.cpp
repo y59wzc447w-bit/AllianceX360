@@ -690,14 +690,24 @@ public:
   std::vector<uint8_t> mapped;
   try{mapped.assign(imageSize,0);}catch(...){return{PeMapStatus::MemoryError};}
   std::copy_n(file.data(),headersSize,mapped.data());
+  std::vector<std::pair<uint32_t,uint32_t>> virtualRanges;
+  bool entryExecutable=false;
+  try{virtualRanges.reserve(sections);}catch(...){return{PeMapStatus::MemoryError};}
   for(uint16_t i=0;i<sections;++i){
    const uint8_t*sh=file.data()+sectionTable+uint64_t(i)*40;
    const uint32_t virtualSize=le32(sh+8),virtualAddress=le32(sh+12),rawSize=le32(sh+16),rawOffset=le32(sh+20);
    const uint32_t span=std::max(virtualSize,rawSize);
    if(!span)continue;
-   if(!range(imageSize,virtualAddress,span)||!range(file.size(),rawOffset,rawSize))return{PeMapStatus::BoundsError};
+   if(virtualAddress<headersSize||!range(imageSize,virtualAddress,span)||!range(file.size(),rawOffset,rawSize))
+    return{PeMapStatus::BoundsError};
+   const uint32_t sectionEnd=virtualAddress+span;
+   for(const auto&prior:virtualRanges)
+    if(virtualAddress<prior.second&&prior.first<sectionEnd)return{PeMapStatus::BoundsError};
+   virtualRanges.emplace_back(virtualAddress,sectionEnd);
+   if(entryRva>=virtualAddress&&entryRva<sectionEnd&&(le32(sh+36)&0x20000000u))entryExecutable=true;
    if(rawSize)std::copy_n(file.data()+rawOffset,rawSize,mapped.data()+virtualAddress);
   }
+  if(!entryExecutable)return{PeMapStatus::InvalidImage};
   if(!memory.reserve(guestBase,imageSize))return{PeMapStatus::MemoryError};
   if(!memory.write(guestBase,mapped.data(),mapped.size()))return{PeMapStatus::MemoryError};
   return{PeMapStatus::Mapped,guestBase,imageSize,guestBase+entryRva};
