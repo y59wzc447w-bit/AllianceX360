@@ -562,6 +562,32 @@ static void BrowseAdd(){wchar_t p[32768]{};OPENFILENAMEW o{};o.lStructSize=sizeo
  std::wstring first=p;wchar_t*cur=p+first.size()+1;if(!*cur){if(std::find(gItems.begin(),gItems.end(),first)==gItems.end())gItems.push_back(first);}else{while(*cur){std::wstring full=first+L"\\"+cur;if(std::find(gItems.begin(),gItems.end(),full)==gItems.end())gItems.push_back(full);cur+=wcslen(cur)+1;}}
  Refresh();Save();SetStatus(L"Added to saved library. Select an item and press LAUNCH.");
 }
+// Defensive XEX2 metadata loader. It validates container/header bounds and extracts
+// the documented entry-point optional header; encrypted/compressed section mapping
+// remains explicitly unsupported instead of pretending bytes are executable.
+namespace alliance::runtime {
+struct XexMetadata{uint32_t moduleFlags=0,fileDataOffset=0,securityInfoOffset=0,entryPoint=0;bool hasEntryPoint=false;uint32_t optionalHeaders=0;uint64_t fileSize=0;};
+enum class XexLoadStatus:uint8_t{Ok,IoError,TooSmall,BadMagic,HeaderBounds,MissingEntryPoint,UnsupportedLayout};
+struct XexLoadResult{XexLoadStatus status=XexLoadStatus::IoError;XexMetadata metadata{};};
+class XexLoader{
+ static uint32_t be32(const uint8_t*p){return(uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
+public:
+ XexLoadResult inspect(const std::filesystem::path&path)const{
+  std::ifstream f(path,std::ios::binary);if(!f)return{XexLoadStatus::IoError,{}};
+  f.seekg(0,std::ios::end);auto end=f.tellg();if(end<0x18)return{XexLoadStatus::TooSmall,{}};
+  XexMetadata m{};m.fileSize=uint64_t(end);f.seekg(0);uint8_t h[0x18]{};f.read(reinterpret_cast<char*>(h),sizeof h);if(f.gcount()!=sizeof h)return{XexLoadStatus::IoError,{}};
+  if(std::memcmp(h,"XEX2",4)!=0)return{XexLoadStatus::BadMagic,{}};
+  m.moduleFlags=be32(h+4);m.fileDataOffset=be32(h+8);m.securityInfoOffset=be32(h+16);m.optionalHeaders=be32(h+20);
+  if(m.optionalHeaders>4096||0x18ull+uint64_t(m.optionalHeaders)*8ull>m.fileSize||(m.fileDataOffset&&m.fileDataOffset>=m.fileSize)||(m.securityInfoOffset&&uint64_t(m.securityInfoOffset)+4>m.fileSize))return{XexLoadStatus::HeaderBounds,m};
+  f.seekg(0x18);for(uint32_t i=0;i<m.optionalHeaders;++i){uint8_t pair[8];f.read(reinterpret_cast<char*>(pair),8);if(f.gcount()!=8)return{XexLoadStatus::IoError,m};uint32_t key=be32(pair),value=be32(pair+4);
+   if(key==0x00010100u){m.entryPoint=value;m.hasEntryPoint=true;}
+  }
+  if(!m.hasEntryPoint)return{XexLoadStatus::MissingEntryPoint,m};
+  // This phase intentionally does not decrypt/decompress XEX sections or resolve imports.
+  return{XexLoadStatus::UnsupportedLayout,m};
+ }
+};
+}
 static bool InspectXex(const std::filesystem::path& p,std::wstring& report){
  std::ifstream in(p,std::ios::binary);if(!in){report=L"Cannot open XEX file.";return false;}
  in.seekg(0,std::ios::end);const auto endPos=in.tellg();if(endPos<0x18){report=L"File is too small to contain an XEX2 header.";return false;}
