@@ -13,6 +13,7 @@
 #include <array>
 #include <deque>
 #include <cmath>
+#include <cstring>
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
