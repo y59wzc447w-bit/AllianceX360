@@ -90,8 +90,7 @@ static void Rounded(HDC dc,int x,int y,int w,int h,int r,COLORREF c){HBRUSH b=Cr
 static void Gradient(HDC dc,RECT r,COLORREF top,COLORREF bottom){for(int y=r.top;y<r.bottom;y++){double t=(double)(y-r.top)/(((r.bottom-r.top)>1?(r.bottom-r.top):1));COLORREF c=RGB((BYTE)(GetRValue(top)*(1-t)+GetRValue(bottom)*t),(BYTE)(GetGValue(top)*(1-t)+GetGValue(bottom)*t),(BYTE)(GetBValue(top)*(1-t)+GetBValue(bottom)*t));HPEN p=CreatePen(PS_SOLID,1,c);auto old=SelectObject(dc,p);MoveToEx(dc,r.left,y,nullptr);LineTo(dc,r.right,y);SelectObject(dc,old);DeleteObject(p);}}
 static void Label(HDC dc,int x,int y,const wchar_t*s,COLORREF c,HFONT f){SetBkMode(dc,TRANSPARENT);SetTextColor(dc,c);auto old=SelectObject(dc,f);TextOutW(dc,x,y,s,(int)wcslen(s));SelectObject(dc,old);}
 static LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){switch(m){
-case WM_LBUTTONDOWN:{int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);if(y>=155&&y<=485){int pick=(x<500?0:(x<845?1:(x<1140?2:3)));if(pick==gTile){if(gTile==0)Run();else if(gTile==1)LaunchDashboard();else Download();}else{gTile=pick;SetTimer(h,ID_TIMER+1,16,nullptr);InvalidateRect(h,nullptr,FALSE);}return 0;}break;}
-case WM_KEYDOWN:if(w==VK_ESCAPE||w==VK_F4){gSettingsPage=!gSettingsPage;EnumChildWindows(h,[](HWND q,LPARAM show)->BOOL{ShowWindow(q,(int)show);return TRUE;},gSettingsPage?SW_SHOW:SW_HIDE);SetWindowPos(h,nullptr,0,0,gSettingsPage?720:1280,gSettingsPage?710:760,SWP_NOMOVE|SWP_NOZORDER);InvalidateRect(h,nullptr,TRUE);return 0;}if(w==VK_LEFT||w==VK_RIGHT){gTile=(gTile+(w==VK_RIGHT?1:gTileCount-1))%gTileCount;SetTimer(h,ID_TIMER+1,16,nullptr);InvalidateRect(h,nullptr,FALSE);return 0;}if(w==VK_F5){BackupSaves();return 0;}if(w==VK_F6){OpenSaves();return 0;}if(w==VK_F7){InstallLauncher();return 0;}if(w==VK_F1){gDashIndex=(gDashIndex+1)%3;SaveSettings();InvalidateRect(h,nullptr,FALSE);return 0;}if(w==VK_F2){auto p=Browse(h,L"Executable (*.exe)\\0*.exe\\0All files\\0*.*\\0\\0",L"Select Xenia");if(!p.empty())SetWindowTextW(gXenia,p.c_str());return 0;}if(w==VK_F3){auto p=Browse(h,L"Game files\\0*.xex;*.iso;*.xcp\\0All files\\0*.*\\0\\0",L"Select game");if(!p.empty())SetWindowTextW(gGame,p.c_str());return 0;}if(w==VK_RETURN){if(gTile==0)Download();else if(gTile==1)Run();else if(gTile==2)LaunchDashboard();else if(gTile==3){gDashIndex=(gDashIndex+1)%3;SaveSettings();InvalidateRect(h,nullptr,FALSE);}else MessageBoxW(h,L"Social features are visual placeholders; no Xbox Live connection is implemented.",L"AllianceX360",MB_OK);return 0;}break;
+case WM_KEYDOWN:if(w==VK_ESCAPE||w==VK_F4){gSettingsPage=!gSettingsPage;EnumChildWindows(h,[](HWND q,LPARAM show)->BOOL{ShowWindow(q,(int)show);return TRUE;},gSettingsPage?SW_SHOW:SW_HIDE);SetWindowPos(h,nullptr,0,0,gSettingsPage?720:1280,gSettingsPage?710:760,SWP_NOMOVE|SWP_NOZORDER);InvalidateRect(h,nullptr,TRUE);return 0;}if(w==VK_F5){BackupSaves();return 0;}if(w==VK_F6){OpenSaves();return 0;}if(w==VK_F7){InstallLauncher();return 0;}if(w==VK_F1){gDashIndex=(gDashIndex+1)%3;SaveSettings();InvalidateRect(h,nullptr,FALSE);return 0;}if(w==VK_F2){auto p=Browse(h,L"Executable (*.exe)\\0*.exe\\0All files\\0*.*\\0\\0",L"Select Xenia");if(!p.empty())SetWindowTextW(gXenia,p.c_str());return 0;}if(w==VK_F3){auto p=Browse(h,L"Game files\\0*.xex;*.iso;*.xcp\\0All files\\0*.*\\0\\0",L"Select game");if(!p.empty())SetWindowTextW(gGame,p.c_str());return 0;}eak;
 case WM_CREATE:
  gFont=CreateFontW(17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_NATURAL_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  gTitle=CreateFontW(30,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
@@ -112,46 +111,15 @@ case WM_CREATE:
  Make(h,L"BUTTON",L"▶   LAUNCH GAME",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,ID_RUN,36,500,628,42);
  Make(h,L"BUTTON",L"CHECK FOR ALLIANCEX360 UPDATE",WS_CHILD|WS_VISIBLE,ID_UPDATE,36,554,628,36);
  gStatus=Make(h,L"STATIC",L"Ready · Choose a dashboard profile or game",WS_CHILD|WS_VISIBLE,0,36,602,628,26);
- LoadSettings();SelectDash(gDashIndex);EnumChildWindows(h,[](HWND q,LPARAM)->BOOL{ShowWindow(q,SW_HIDE);return TRUE;},0);SetTimer(h,ID_TIMER,1500,nullptr);return 0;
+ LoadSettings();SelectDash(gDashIndex);SetTimer(h,ID_TIMER,1500,nullptr);return 0;
 case WM_ERASEBKGND:return 1;
-case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);if(gSettingsPage){Gradient(dc,r,RGB(28,66,120),RGB(80,150,210));Label(dc,28,24,L"ALLIANCEX360 · SETTINGS",RGB(255,255,255),gTitle);Label(dc,28,665,L"F4/ESC Back · F5 Backup saves · F6 Open saves · F7 Install",RGB(255,255,255),gFont);EndPaint(h,&ps);return 0;}
- COLORREF top=RGB(75,125,18),mid=RGB(154,183,116),floor1=RGB(178,181,180),floor2=RGB(85,87,89),accent=RGB(190,235,48),tile=RGB(135,180,28);
- const wchar_t*edition=L"NXE · 2008";
- if(gDashIndex==0){top=RGB(15,62,125);mid=RGB(100,155,205);accent=RGB(95,190,255);tile=RGB(35,105,185);edition=L"BLADES · 2005";}
- else if(gDashIndex==2){top=RGB(18,24,31);mid=RGB(80,92,102);accent=RGB(0,175,220);tile=RGB(42,52,62);edition=L"METRO · 2011";}
- Gradient(dc,r,top,mid);RECT sky={0,0,r.right,(int)(r.bottom*.62)};Gradient(dc,sky,top,mid);RECT floor={0,(int)(r.bottom*.59),r.right,r.bottom};Gradient(dc,floor,floor1,floor2);
- HPEN ring=CreatePen(PS_SOLID,2,RGB(165,190,110));HBRUSH hollow=(HBRUSH)GetStockObject(NULL_BRUSH);auto oldp=SelectObject(dc,ring);auto oldb=SelectObject(dc,hollow);for(int i=0;i<11;i++){int x=(i*173+90)%r.right,y=300+(i*37)%180;Ellipse(dc,x,y,x+42+i%3*18,y+42+i%3*18);}SelectObject(dc,oldb);SelectObject(dc,oldp);DeleteObject(ring);
- const wchar_t* nav[]={L"Inside Xbox",L"Friends",L"Video & Music Marketplace",L"Game Marketplace",L"My Xbox"};for(int i=0;i<5;i++)Label(dc,34,28+i*29,nav[i],i==4?RGB(255,255,255):RGB(218,231,201),i==4?gTitle:gFont);Label(dc,18,164,L"■",RGB(255,255,255),gFont);
- Label(dc,r.right-255,40,L"AlliancePlayer",RGB(255,255,255),gTitle);Label(dc,r.right-255,78,L"1245  G",RGB(255,255,255),gFont);
- Rounded(dc,r.right-112,26,82,82,8,RGB(225,155,25));Ellipse(dc,r.right-99,39,r.right-43,95);Rounded(dc,r.right-96,70,50,27,15,RGB(35,105,190));Ellipse(dc,r.right-84,50,r.right-75,59);Ellipse(dc,r.right-65,50,r.right-56,59);
- int selected=(int)(gTileAnim+0.5f);if(selected<0)selected=0;if(selected>=gTileCount)selected=gTileCount-1;
- const wchar_t* names[]={L"Power",L"Game Library",L"Video & Music",L"Settings",L"Social"};
- // NXE-style horizontal perspective carousel: central focus, receding neighbors.
- for(int slot=4;slot>=0;--slot){
-   int offset=slot-2; int i=(selected+offset+gTileCount)%gTileCount;
-   int x,y,w,ht;
-   if(offset==0){x=300;y=205;w=500;ht=385;}
-   else if(offset==-1){x=70;y=270;w=300;ht=290;}
-   else if(offset==1){x=790;y=270;w=300;ht=290;}
-   else if(offset==-2){x=-95;y=325;w=210;ht=220;}
-   else{x=1090;y=325;w=210;ht=220;}
-   COLORREF card=tile;if(gDashIndex==0)card=RGB(32,100,177);if(gDashIndex==2)card=RGB(38,48,58);
-   // cast shadow and soft reflection
-   Rounded(dc,x+10,y+ht+10,w,ht/5,12,RGB(55,62,60));
-   RECT refl={x+4,y+ht+5,x+w-4,y+ht+ht/5};Gradient(dc,refl,RGB(155,165,155),RGB(82,86,86));
-   Rounded(dc,x,y,w,ht,18,card);
-   RECT gloss={x+3,y+3,x+w-3,y+ht/2};Gradient(dc,gloss,RGB(235,245,210),accent);
-   HPEN edge=CreatePen(PS_SOLID,1,RGB(235,245,220));HBRUSH hollow=(HBRUSH)GetStockObject(NULL_BRUSH);auto ep=SelectObject(dc,edge);auto eb=SelectObject(dc,hollow);RoundRect(dc,x+1,y+1,x+w-1,y+ht-1,18,18);SelectObject(dc,eb);SelectObject(dc,ep);DeleteObject(edge);
-   if(i==0){Label(dc,x+24,y+28,L"AL",RGB(255,255,255),gTitle);Label(dc,x+24,y+72,L"1245  G",RGB(255,255,255),gTitle);Label(dc,x+24,y+132,L"Latest Games",RGB(255,255,255),gFont);
-     for(int k=0;k<4;k++){int gx=x+24+k*66;Rounded(dc,gx,y+170,58,58,5,RGB(65+k*27,95+k*20,35+k*15));Label(dc,gx+8,y+189,k==0?L"N":k==1?L"S":k==2?L"22":L"G",RGB(255,255,255),gTitle);}
-     Label(dc,x+24,y+ht-42,L"Power",RGB(255,255,255),gTitle);
-   }else if(i==1){int cx=x+w/2,cy=y+ht/2-18;Rounded(dc,cx-92,cy-48,cx+92,cy+54,24,RGB(225,232,218));Rounded(dc,cx-55,cy-14,cx-15,cy+5,4,card);Ellipse(dc,cx+32,cy-25,cx+53,cy-5);Ellipse(dc,cx+57,cy+3,cx+78,cy+23);Label(dc,x+22,y+ht-42,L"Game Library",RGB(255,255,255),gTitle);
-   }else if(i==2){int cx=x+w/2,cy=y+ht/2-15;Ellipse(dc,cx-48,cy-48,cx+48,cy+48);Ellipse(dc,cx-18,cy-18,cx+18,cy+18);Label(dc,x+18,y+ht-42,L"Video & Music",RGB(255,255,255),gFont);
-   }else if(i==3){int cx=x+w/2,cy=y+ht/2-15;Ellipse(dc,cx-50,cy-50,cx+50,cy+50);Ellipse(dc,cx-18,cy-18,cx+18,cy+18);Label(dc,x+18,y+ht-42,L"Settings",RGB(255,255,255),gTitle);
-   }else{int cx=x+w/2,cy=y+ht/2-20;Ellipse(dc,cx-28,cy-55,cx+28,cy+1);Arc(dc,cx-68,cy,cx+68,cy+105,0,0,0,0);Label(dc,x+18,y+ht-42,L"Social",RGB(255,255,255),gTitle);}
-   if(offset==0){HPEN sel=CreatePen(PS_SOLID,4,accent);HBRUSH nb=(HBRUSH)GetStockObject(NULL_BRUSH);auto op=SelectObject(dc,sel);auto ob=SelectObject(dc,nb);RoundRect(dc,x+2,y+2,x+w-2,y+ht-2,18,18);SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(sel);}
- }
- Label(dc,34,r.bottom-58,L"A Select     ← → Navigate     F1 Dashboard style     F4 Settings  F5 Backup  F6 Saves  F7 Install",RGB(255,255,255),gFont);Label(dc,r.right-78,r.bottom-62,L"X",accent,gTitle);Label(dc,34,r.bottom-86,edition,RGB(255,255,255),gFont);
+case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);
+ HBRUSH bg=CreateSolidBrush(RGB(16,19,27));FillRect(dc,&r,bg);DeleteObject(bg);
+ SetBkMode(dc,TRANSPARENT);
+ Label(dc,36,28,L"ALLIANCEX360",RGB(242,246,252),gTitle);
+ Label(dc,36,66,L"Xenia launcher  ·  Configure paths and launch locally",RGB(155,170,190),gFont);
+ HPEN line=CreatePen(PS_SOLID,1,RGB(43,51,65));auto old=SelectObject(dc,line);MoveToEx(dc,36,91,nullptr);LineTo(dc,690,91);SelectObject(dc,old);DeleteObject(line);
+ if(gSettingsPage)Label(dc,36,690,L"Settings view  ·  ESC / F4 to return",RGB(155,170,190),gFont);
  EndPaint(h,&ps);return 0;}
 case WM_TIMER:if(w==ID_TIMER)Detect();else if(w==ID_TIMER+1){gTileAnim+=(gTile-gTileAnim)*0.28f;if(std::fabs(gTile-gTileAnim)<0.02f){gTileAnim=(float)gTile;KillTimer(h,ID_TIMER+1);}InvalidateRect(h,nullptr,FALSE);}return 0;
 case WM_COMMAND:
