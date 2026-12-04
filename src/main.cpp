@@ -48,8 +48,8 @@ $a=$r.assets|Where-Object {$_.name -match '\.7z$'}|Select-Object -First 1
 if(!$a){throw 'No 7z asset in latest Canary release'}
 $p=Join-Path $d $a.name;Invoke-WebRequest -Headers @{'User-Agent'='AllianceX360'} -Uri $a.browser_download_url -OutFile $p
 $z=Get-Command 7z.exe -ErrorAction SilentlyContinue;if(!$z){$z=Get-Command 7z -ErrorAction SilentlyContinue}
-if(!$z){Write-Host 'Archive downloaded. Install 7-Zip, then extract:' $p;Start-Process explorer.exe $d;return}
-& $z.Source x $p ('-o'+$d) -y;if($LASTEXITCODE){throw 'Extraction failed'}
+if(!$z){$zexe=Join-Path $d '7zr.exe';Invoke-WebRequest -Headers @{'User-Agent'='AllianceX360'} -Uri 'https://www.7-zip.org/a/7zr.exe' -OutFile $zexe;$z=[pscustomobject]@{Source=$zexe}}
+& $z.Source x $p ('-o'+$d) -y;if($LASTEXITCODE){throw '7zr extraction failed'}
 $e=Get-ChildItem $d -Recurse -Filter '*.exe'|Where-Object {$_.Name -match '^xenia.*\.exe$'}|Select-Object -First 1
 if(!$e){throw 'xenia executable not found'};Set-Content (Join-Path $d 'xenia-path.txt') $e.FullName;Write-Host 'Installed:' $e.FullName
 )PS";SpawnPS(ps);Status(L"Xenia Canary download started in PowerShell.");}
