@@ -676,7 +676,9 @@ struct XexMetadata{
  uint32_t moduleFlags=0,fileDataOffset=0,securityInfoOffset=0,entryPoint=0;
  uint32_t imageSize=0,loadAddress=0,pageDescriptorCount=0;
  uint32_t fileFormatInfoOffset=0,fileFormatInfoSize=0,encryptionType=0,compressionType=0;
- uint32_t titleId=0;
+ uint32_t titleId=0,normalWindowSize=0,normalFirstBlockSize=0;
+ std::array<uint8_t,20> normalFirstBlockHash{};
+ bool hasNormalCompressionInfo=false;
  bool hasEntryPoint=false,hasFileFormatInfo=false,hasExecutionInfo=false;
  std::vector<std::string> staticLibraries;
  uint32_t optionalHeaders=0;uint64_t fileSize=0;
@@ -743,6 +745,19 @@ public:
     m.fileFormatInfoSize=be32(info);
     if(m.fileFormatInfoSize<8||uint64_t(value)+m.fileFormatInfoSize>m.fileSize)return{XexLoadStatus::OptionalHeaderBounds,m};
     m.encryptionType=(uint32_t(info[4])<<8)|info[5];m.compressionType=(uint32_t(info[6])<<8)|info[7];
+    if(m.compressionType==2){
+     uint8_t normal[28];
+     if(m.fileFormatInfoSize<36||!readAt(f,uint64_t(value)+8,normal,sizeof normal,m.fileSize))
+      return{XexLoadStatus::OptionalHeaderBounds,m};
+     m.normalWindowSize=be32(normal);
+     m.normalFirstBlockSize=be32(normal+4);
+     std::copy(normal+8,normal+28,m.normalFirstBlockHash.begin());
+     if(m.normalWindowSize<0x8000||m.normalWindowSize>0x200000||
+        (m.normalWindowSize&(m.normalWindowSize-1))!=0||
+        !m.normalFirstBlockSize||m.normalFirstBlockSize>m.fileSize-m.fileDataOffset)
+      return{XexLoadStatus::OptionalHeaderBounds,m};
+     m.hasNormalCompressionInfo=true;
+    }
    }else if(kind!=0&&kind!=1&&kind!=0xff){
     uint64_t bytes=uint64_t(kind)*4;if(uint64_t(value)+bytes>m.fileSize)return{XexLoadStatus::OptionalHeaderBounds,m};
    }else if(kind==0xff){
@@ -1267,6 +1282,10 @@ static void AppendXexMetadataReport(const std::filesystem::path&path,std::wstrin
  if(m.hasFileFormatInfo){
   report+=L"Encryption type: "+std::to_wstring(m.encryptionType)+L"\n";
   report+=L"Compression type: "+std::to_wstring(m.compressionType)+L"\n";
+  if(m.hasNormalCompressionInfo){
+   report+=L"LZX window size: "+std::to_wstring(m.normalWindowSize)+L" bytes\n";
+   report+=L"First compressed block: "+std::to_wstring(m.normalFirstBlockSize)+L" bytes\n";
+  }
  }
  auto extraction=loader.extractBaseImage(path);
  const wchar_t*capability=L"not available";
