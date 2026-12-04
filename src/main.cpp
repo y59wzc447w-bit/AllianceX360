@@ -879,7 +879,7 @@ public:
     originals.emplace(b.guestAddress,old);nextBindings.emplace(b.guestAddress,b);
    }
   }catch(...){return ImportLinkStatus::MemoryError;}
-  const uint8_t trap[4]={0x44,0x00,0x00,0x02}; // PPC 'sc'; intercepted before CPU decode.
+  const uint8_t trap[4]={0x44,0x00,0x00,0x42}; // PPC 'sc 2' (XEX import-dispatch convention); intercepted before CPU decode.
   for(const auto&b:pending){
    if(!memory.write(b.guestAddress,trap,sizeof trap)){
     for(uint32_t address:patched){auto it=originals.find(address);if(it!=originals.end())memory.write(address,it->second.data(),it->second.size());}
@@ -994,10 +994,11 @@ public:
    if(parsed.status!=ImportParseStatus::Success)return{BootStatus::ImportTableInvalid,0,entry,0};
    XexImportResolver resolver;auto resolved=resolver.resolve(parsed,memory);
    if(resolved.status!=ImportResolveStatus::Success)return{BootStatus::ImportRecordsInvalid,0,entry,0};
+   const size_t previousThunkCount=linker.thunkCount();
    auto linkStatus=linker.link(resolved,exports,memory);
    if(linkStatus!=ImportLinkStatus::Linked&&linkStatus!=ImportLinkStatus::NoFunctionThunks)
     return{BootStatus::ImportLinkFailed,0,entry,0};
-   linked=linker.thunkCount();
+   linked=uint32_t(linker.thunkCount()-previousThunkCount);
   }
   alliance::kernel::PpcContext c{};c.pc=entry;c.gpr[1]=alignedStack;
   uint32_t id=scheduler.create(priority,c);
