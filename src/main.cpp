@@ -28,6 +28,11 @@ namespace alliance::runtime {
 struct Region { uint32_t base; std::vector<uint8_t> bytes; };
 class AddressSpace {
  std::vector<Region> regions_;
+ // Bounded guest pool arena. Allocations are guest virtual regions, never host pointers.
+ std::unordered_map<uint32_t,size_t> heapAllocations_;
+ size_t heapBytes_=0;
+ static constexpr uint32_t HeapBegin=0x70000000u,HeapEnd=0x78000000u,HeapPage=0x1000u;
+ static constexpr size_t MaxAllocation=32u*1024u*1024u,MaxHeapBytes=128u*1024u*1024u;
  static bool rangeFits(uint32_t address,size_t length,uint32_t base,size_t capacity){
   const uint64_t a=address,b=base,e=uint64_t(base)+capacity;
   return a>=b&&uint64_t(a)+length>=a&&uint64_t(a)+length<=e;
@@ -60,6 +65,31 @@ public:
   if(it==regions_.end())return false;regions_.erase(it);return true;
  }
  size_t regionCount()const{return regions_.size();}
+ uint32_t allocateGuest(size_t requested){
+  if(!requested||requested>MaxAllocation)return 0;
+  if(requested>SIZE_MAX-(HeapPage-1u))return 0;
+  const size_t rounded=(requested+HeapPage-1u)&~size_t(HeapPage-1u);
+  if(rounded>MaxHeapBytes-heapBytes_)return 0;
+  for(uint64_t candidate=HeapBegin;candidate+rounded<=HeapEnd;candidate+=HeapPage){
+   const uint32_t base=static_cast<uint32_t>(candidate);
+   if(!reserve(base,rounded))continue;
+   try{heapAllocations_.emplace(base,rounded);}catch(...){release(base);return 0;}
+   heapBytes_+=rounded;
+   return base;
+  }
+  return 0;
+ }
+ bool freeGuest(uint32_t address){
+  auto it=heapAllocations_.find(address);
+  if(it==heapAllocations_.end())return false;
+  const size_t bytes=it->second;
+  if(!release(address))return false;
+  heapBytes_-=bytes;
+  heapAllocations_.erase(it);
+  return true;
+ }
+ size_t guestHeapBytes()const{return heapBytes_;}
+ size_t guestHeapAllocationCount()const{return heapAllocations_.size();}
 };
 }
 
@@ -942,7 +972,23 @@ static bool RegisterCoreXboxKernelHandlers(GuestImportLinker&linker,alliance::ke
    context.gpr[3]=scheduler.closeObject(handle)?0ull:0xC0000008ull; // STATUS_INVALID_HANDLE
    return true;
   });
- return queryTime&&closeHandle;
+ const bool allocatePool=linker.hasHandler("xboxkrnl.exe",0x0009)||linker.registerHandler("xboxkrnl.exe",0x0009,
+  [](alliance::kernel::PpcContext&context,AddressSpace&memory){
+   // ExAllocatePool(PoolType, NumberOfBytes): return a guest virtual address in r3.
+   // PoolType variants currently share the same bounded zero-filled backing store.
+   const size_t bytes=static_cast<uint32_t>(context.gpr[4]);
+   context.gpr[3]=memory.allocateGuest(bytes);
+   return true;
+  });
+ const bool freePool=linker.hasHandler("xboxkrnl.exe",0x000f)||linker.registerHandler("xboxkrnl.exe",0x000f,
+  [](alliance::kernel::PpcContext&context,AddressSpace&memory){
+   // ExFreePool(P) accepts only the exact base of a live pool allocation.
+   const uint32_t address=static_cast<uint32_t>(context.gpr[3]);
+   if(address&&!memory.freeGuest(address))return false;
+   context.gpr[3]=0;
+   return true;
+  });
+ return queryTime&&closeHandle&&allocatePool&&freePool;
 }
 static std::wstring FormatXexVersion(uint32_t v){
  return std::to_wstring((v>>28)&15)+L"."+std::to_wstring((v>>24)&15)+L"."+
