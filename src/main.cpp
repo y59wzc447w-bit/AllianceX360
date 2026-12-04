@@ -21,6 +21,7 @@
 #include <cstring>
 #include <unordered_map>
 #include <functional>
+#include <memory>
 #include "xbox_export_tables.hpp"
 #include "xex_crypto.hpp"
 #include "xex_security.hpp"
@@ -1353,6 +1354,21 @@ public:
 };
 }
 
+// Retain guest address space, scheduler, linked imports, and boot metadata for
+// the active title. This is the first lifecycle seam for a sustained guest loop;
+// the current UI still performs only a bounded diagnostic run.
+struct PersistentGuestSession {
+ alliance::runtime::AddressSpace memory;
+ alliance::kernel::Scheduler scheduler;
+ alliance::runtime::XboxExportRegistry exports;
+ alliance::runtime::GuestImportLinker linker;
+ alliance::runtime::XexBootManager boot;
+ alliance::runtime::BootResult result{};
+ std::filesystem::path title;
+ uint32_t threadId=0;
+};
+static std::unique_ptr<PersistentGuestSession> gGuestSession;
+
 static bool InspectXex(const std::filesystem::path& p,std::wstring& report){
  std::ifstream in(p,std::ios::binary);if(!in){report=L"Cannot open XEX file.";return false;}
  in.seekg(0,std::ios::end);const auto endPos=in.tellg();if(endPos<0x18){report=L"File is too small to contain an XEX2 header.";return false;}
@@ -1514,16 +1530,15 @@ static void Launch(){
   if((INT_PTR)r<=32){SetStatus(L"Windows failed to start this application.");return;}
   SetStatus(L"Launch request sent to Windows.");return;
  }
- // Run a real, bounded guest boot/CPU smoke attempt instead of merely opening
- // the metadata inspector. State is intentionally ephemeral until a persistent
- // emulator session/window is implemented.
+ // Start a retained guest session. A new launch replaces the previous title;
+ // memory and scheduler survive the diagnostic dialog and subsequent UI events.
+ gGuestSession=std::make_unique<PersistentGuestSession>();
+ gGuestSession->title=path;
+ auto& session=*gGuestSession;
  std::wstring report=L"AllianceX360 guest launch diagnostic\n\nFile: "+path.filename().wstring()+L"\n";
- alliance::runtime::AddressSpace memory;
- alliance::kernel::Scheduler scheduler;
- alliance::runtime::XboxExportRegistry exports;
- alliance::runtime::GuestImportLinker linker;
- alliance::runtime::XexBootManager boot;
- auto result=boot.boot(path,memory,scheduler,exports,linker);
+ auto result=session.boot.boot(path,session.memory,session.scheduler,session.exports,session.linker);
+ session.result=result;
+ session.threadId=result.threadId;
  auto statusName=[](alliance::runtime::BootStatus s)->const wchar_t*{
   using S=alliance::runtime::BootStatus;
   switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (unspecified extractor error)";case S::UnsupportedEncryption:return L"XEX encryption is unsupported (requires valid console-derived key material)";case S::UnsupportedCompression:return L"XEX Normal/LZX compression is unsupported";case S::MalformedCompression:return L"XEX Basic compression block table is malformed";case S::ExtractionIoError:return L"File I/O failed while extracting XEX";case S::ImageTooLarge:return L"XEX image exceeds the 256 MiB safety limit";case S::InvalidExtractedPe:return L"Extracted payload does not contain a valid PE image";case S::MappingFailed:return L"PE image mapping/rebasing failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
@@ -1533,27 +1548,27 @@ static void Launch(){
   wchar_t line[160]{};
   wsprintfW(line,L"Entry point: 0x%08X\nGuest image: 0x%08X (%u bytes)\nImport thunks linked: %u\n",result.entryPoint,result.imageBase,result.imageSize,result.linkedThunks);
   report+=line;
-  auto*thread=scheduler.thread(result.threadId);
+  auto*thread=session.scheduler.thread(result.threadId);
   alliance::runtime::PpcCore cpu;
   constexpr uint32_t DiagnosticInstructionBudget=20000;
   uint32_t executed=0;std::wstring stop=L"Instruction budget exhausted (diagnostic smoke-run only).";
   if(thread){
    thread->state=alliance::kernel::ThreadState::Ready;
-   auto*current=scheduler.schedule();
+   auto*current=session.scheduler.schedule();
    if(current){
     for(;executed<DiagnosticInstructionBudget;++executed){
      const uint32_t pc=current->context.pc;
-     auto dispatch=linker.dispatch(pc,current->context,memory);
+     auto dispatch=session.linker.dispatch(pc,current->context,session.memory);
      if(dispatch==alliance::runtime::ImportDispatchStatus::Handled)continue;
      if(dispatch==alliance::runtime::ImportDispatchStatus::NotImplemented){stop=L"Stopped at an unimplemented Xbox import thunk.";break;}
-     auto step=cpu.step(current->context,memory);
+     auto step=cpu.step(current->context,session.memory);
      if(step.status==alliance::runtime::CpuStatus::MemoryFault){stop=L"Stopped: guest memory fault while fetching/executing PPC instruction.";break;}
      if(step.status==alliance::runtime::CpuStatus::UnsupportedInstruction){stop=L"Stopped: unsupported PowerPC instruction.";break;}
     }
    }else stop=L"Scheduler had no runnable guest thread.";
   }else stop=L"Created guest thread could not be retrieved.";
   report+=L"Diagnostic PPC steps: "+std::to_wstring(executed)+L"\nStop reason: "+stop+L"\n\n";
-  report+=L"This is a bounded diagnostic attempt, not a sustained emulator session. Guest state is not yet retained between UI events; retail Dashboard/game compatibility is not claimed.";
+  report+=L"Guest memory, scheduler, and thread context are retained in the active session after this bounded diagnostic. The UI does not yet resume execution on a frame/timer loop; retail Dashboard/game compatibility is not claimed.";
  }else{
   report+=L"\nThe pipeline stopped before guest CPU execution. This status narrows the blocker; it does not imply the XEX is corrupt.";
  }
