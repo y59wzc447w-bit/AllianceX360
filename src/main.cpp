@@ -682,6 +682,7 @@ struct XexMetadata{
  bool hasNormalCompressionInfo=false;
  bool hasEntryPoint=false,hasFileFormatInfo=false,hasExecutionInfo=false;
  std::vector<std::string> staticLibraries;
+ std::string originalPeName;
  uint32_t optionalHeaders=0;uint64_t fileSize=0;
 };
 enum class XexLoadStatus:uint8_t{Ok,IoError,TooSmall,BadMagic,HeaderBounds,SecurityBounds,OptionalHeaderBounds,MissingEntryPoint,UnsupportedEncryption,UnsupportedCompression,UnsupportedLayout};
@@ -724,6 +725,20 @@ public:
     uint8_t info[0x18];
     if(!readAt(f,value,info,sizeof info,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
     m.titleId=be32(info+12);m.hasExecutionInfo=true;
+   }
+   if(key==0x000183ffu){
+    uint8_t sizeBytes[4];
+    if(!readAt(f,value,sizeBytes,4,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
+    const uint32_t nameBytes=be32(sizeBytes);
+    if(nameBytes<4||nameBytes>260||uint64_t(value)+nameBytes>m.fileSize)
+     return{XexLoadStatus::OptionalHeaderBounds,m};
+    std::vector<uint8_t> nameData(nameBytes-4);
+    if(!nameData.empty()&&!readAt(f,uint64_t(value)+4,nameData.data(),nameData.size(),m.fileSize))
+     return{XexLoadStatus::OptionalHeaderBounds,m};
+    size_t nameLength=0;
+    while(nameLength<nameData.size()&&nameData[nameLength])++nameLength;
+    if(!nameLength)return{XexLoadStatus::OptionalHeaderBounds,m};
+    m.originalPeName.assign(reinterpret_cast<const char*>(nameData.data()),nameLength);
    }
    if(key==0x000200ffu){
     uint8_t sizeBytes[4];
@@ -1275,6 +1290,7 @@ static void AppendXexMetadataReport(const std::filesystem::path&path,std::wstrin
  report+=L"Image size: "+std::to_wstring(m.imageSize)+L" bytes\n";
  report+=L"Security page descriptors: "+std::to_wstring(m.pageDescriptorCount)+L"\n";
  if(m.hasExecutionInfo)report+=L"Title ID: "+hex32(m.titleId)+L"\n";
+ if(!m.originalPeName.empty())report+=L"Original PE name: "+std::wstring(m.originalPeName.begin(),m.originalPeName.end())+L"\n";
  if(!m.staticLibraries.empty()){
   report+=L"Static libraries: "+std::to_wstring(m.staticLibraries.size())+L"\n";
   for(const auto&name:m.staticLibraries)report+=L"  "+std::wstring(name.begin(),name.end())+L"\n";
