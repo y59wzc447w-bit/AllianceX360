@@ -9,7 +9,7 @@
 #include <cwctype>
 #include <cmath>
 #include <filesystem>
-#include <shellapi>
+#include <shellapi.h>
 #include <shobjidl.h>
 #include <ctime>
 #pragma comment(lib,"comdlg32.lib")
