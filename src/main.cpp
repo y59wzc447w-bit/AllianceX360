@@ -1191,13 +1191,16 @@ public:
     const uint8_t*block=mapped.data()+relocRva+cursor;
     const uint32_t pageRva=le32(block),blockSize=le32(block+4);
     if(blockSize<8u||(blockSize&1u)||blockSize>relocSize-cursor||
-       !range(imageSize,pageRva,1u))return{PeMapStatus::RelocationInvalid};
+       (pageRva&0xfffu)!=0u||!range(imageSize,pageRva,1u))
+     return{PeMapStatus::RelocationInvalid};
     for(uint32_t pos=8u;pos<blockSize;pos+=2u){
      const uint16_t item=le16(block+pos),type=item>>12,offset=item&0xfffu;
      if(type==0)continue; // IMAGE_REL_BASED_ABSOLUTE padding
      if(type!=3)return{PeMapStatus::RelocationInvalid}; // HIGHLOW
      const uint64_t targetRva=uint64_t(pageRva)+offset;
-     if(!range(imageSize,targetRva,4u))return{PeMapStatus::RelocationInvalid};
+     // HIGHLOW fixups must fit wholly within their 4 KiB relocation page.
+     if(offset>0xffcu||!range(imageSize,targetRva,4u))
+      return{PeMapStatus::RelocationInvalid};
      uint8_t*value=mapped.data()+targetRva;
      uint32_t oldValue=le32(value),fixed=oldValue+relocationDelta;
      value[0]=uint8_t(fixed);value[1]=uint8_t(fixed>>8);
