@@ -329,11 +329,13 @@ class SoftwareDevice{
 public:
  SoftwareDevice(uint32_t w,uint32_t h):width_(w),height_(h){if(w&&h&&uint64_t(w)*h<=16*1024*1024)pixels_.assign(size_t(w)*h,0xff000000);else width_=height_=0;}
  bool submit(Command cmd){if(queue_.size()>=65536||!width_||!height_)return false;try{queue_.push_back(cmd);}catch(...){return false;}return true;}
- bool submitTriangle(int x0,int y0,int x1,int y1,int x2,int y2,uint32_t color){Command q{Opcode::Triangle,uint32_t(x0),uint32_t(y0),uint32_t(x1),uint32_t(y1),uint32_t(x2),uint32_t(y2),color};return submit(q);}\n size_t execute(size_t budget=4096){size_t done=0;while(done<budget&&!queue_.empty()){Command q=queue_.front();queue_.pop_front();++done;switch(q.op){
+ bool submitTriangle(int x0,int y0,int x1,int y1,int x2,int y2,uint32_t color){Command q{Opcode::Triangle,uint32_t(x0),uint32_t(y0),uint32_t(x1),uint32_t(y1),uint32_t(x2),uint32_t(y2),color};return submit(q);}
+ size_t execute(size_t budget=4096){size_t done=0;while(done<budget&&!queue_.empty()){Command q=queue_.front();queue_.pop_front();++done;switch(q.op){
   case Opcode::SetColor:color_=q.a;break;
   case Opcode::Clear:std::fill(pixels_.begin(),pixels_.end(),q.a);break;
   case Opcode::FillRect:{uint64_t x0=q.a,y0=q.b,x1=std::min<uint64_t>(width_,x0+q.c),y1=std::min<uint64_t>(height_,y0+q.d);x0=std::min<uint64_t>(x0,width_);y0=std::min<uint64_t>(y0,height_);for(uint64_t y=y0;y<y1;++y)std::fill(pixels_.begin()+y*width_+x0,pixels_.begin()+y*width_+x1,color_);break;}
-  case Opcode::Triangle:{int x0=int(q.a),y0=int(q.b),x1=int(q.c),y1=int(q.d),x2=int(q.e),y2=int(q.f);int minX=std::max(0,std::min({x0,x1,x2})),maxX=std::min(int(width_)-1,std::max({x0,x1,x2}));int minY=std::max(0,std::min({y0,y1,y2})),maxY=std::min(int(height_)-1,std::max({y0,y1,y2}));auto edge=[](int ax,int ay,int bx,int by,int px,int py)->int64_t{return int64_t(px-ax)*(by-ay)-int64_t(py-ay)*(bx-ax);};int64_t area=edge(x0,y0,x1,y1,x2,y2);if(area)for(int y=minY;y<=maxY;++y)for(int x=minX;x<=maxX;++x){int64_t w0=edge(x1,y1,x2,y2,x,y),w1=edge(x2,y2,x0,y0,x,y),w2=edge(x0,y0,x1,y1,x,y);if((area>0&&w0>=0&&w1>=0&&w2>=0)||(area<0&&w0<=0&&w1<=0&&w2<=0))pixels_[size_t(y)*width_+x]=q.g;}break;}\n  case Opcode::Present:++frames_;break;
+  case Opcode::Triangle:{int x0=int(q.a),y0=int(q.b),x1=int(q.c),y1=int(q.d),x2=int(q.e),y2=int(q.f);int minX=std::max(0,std::min({x0,x1,x2})),maxX=std::min(int(width_)-1,std::max({x0,x1,x2}));int minY=std::max(0,std::min({y0,y1,y2})),maxY=std::min(int(height_)-1,std::max({y0,y1,y2}));auto edge=[](int ax,int ay,int bx,int by,int px,int py)->int64_t{return int64_t(px-ax)*(by-ay)-int64_t(py-ay)*(bx-ax);};int64_t area=edge(x0,y0,x1,y1,x2,y2);if(area)for(int y=minY;y<=maxY;++y)for(int x=minX;x<=maxX;++x){int64_t w0=edge(x1,y1,x2,y2,x,y),w1=edge(x2,y2,x0,y0,x,y),w2=edge(x0,y0,x1,y1,x,y);if((area>0&&w0>=0&&w1>=0&&w2>=0)||(area<0&&w0<=0&&w1<=0&&w2<=0))pixels_[size_t(y)*width_+x]=q.g;}break;}
+  case Opcode::Present:++frames_;break;
  }}return done;}
  const uint32_t* framebuffer()const{return pixels_.data();}uint32_t width()const{return width_;}uint32_t height()const{return height_;}uint64_t presentedFrames()const{return frames_;}size_t pending()const{return queue_.size();}
 };
@@ -387,7 +389,8 @@ public:
  }
 };
 }
-\n// Pixel-stage software fallback with depth test, texture modulation and alpha test.
+ 
+// Pixel-stage software fallback with depth test, texture modulation and alpha test.
 // Native Xenos pixel-shader microcode still requires its own decoder/compiler.
 namespace alliance::xenos {
 struct PixelInput{uint32_t color=0xffffffff;float u=0,v=0,z=0;};
@@ -410,6 +413,57 @@ public:
  void clear(float z=1.0f){std::fill(depth.begin(),depth.end(),z);}
  bool testAndWrite(uint32_t x,uint32_t y,float z,bool test,bool write){if(x>=w||y>=h||!std::isfinite(z)||depth.empty())return false;size_t p=size_t(y)*w+x;if(test&&z>depth[p])return false;if(write)depth[p]=z;return true;}
  uint32_t width()const{return w;}uint32_t height()const{return h;}
+};
+}
+
+ 
+// Integrated bounded software raster pipeline: triangle coverage -> interpolated
+// pixel inputs -> PixelStage -> depth -> optional source-over -> color target.
+// This is a functional fallback/reference path, not native Xenos hardware emulation.
+namespace alliance::xenos {
+struct RasterVertex { float x=0,y=0,z=0,u=0,v=0;uint32_t color=0xffffffff; };
+class RasterPipeline {
+ uint32_t width_=0,height_=0;
+ std::vector<uint32_t> color_;
+ DepthSurface depth_;
+ static float channel(uint32_t c,unsigned shift){return float((c>>shift)&255)/255.0f;}
+ static uint32_t interpolateColor(uint32_t a,uint32_t b,uint32_t c,float wa,float wb,float wc){
+  uint32_t out=0;for(unsigned sh:{0u,8u,16u,24u}){float q=channel(a,sh)*wa+channel(b,sh)*wb+channel(c,sh)*wc;out|=(uint32_t(std::clamp(q,0.0f,1.0f)*255.0f+0.5f)<<sh);}return out;
+ }
+ static float edge(float ax,float ay,float bx,float by,float px,float py){return (px-ax)*(by-ay)-(py-ay)*(bx-ax);}
+public:
+ RasterPipeline(uint32_t w,uint32_t h):width_(w),height_(h),depth_(w,h){
+  if(w&&h&&uint64_t(w)*h<=16*1024*1024)color_.assign(size_t(w)*h,0xff000000);else width_=height_=0;
+ }
+ bool valid()const{return width_&&height_&&!color_.empty();}
+ void clear(uint32_t rgba,float z=1.0f){std::fill(color_.begin(),color_.end(),rgba);depth_.clear(z);}
+ size_t drawTriangle(const RasterVertex&a,const RasterVertex&b,const RasterVertex&c,
+   const PixelState&state,const alliance::gpu::TextureUnit&textures,size_t textureId){
+  if(!valid())return 0;
+  const float area=edge(a.x,a.y,b.x,b.y,c.x,c.y);if(!std::isfinite(area)||std::abs(area)<1e-8f)return 0;
+  float minxf=std::min({a.x,b.x,c.x}),maxxf=std::max({a.x,b.x,c.x});
+  float minyf=std::min({a.y,b.y,c.y}),maxyf=std::max({a.y,b.y,c.y});
+  if(!std::isfinite(minxf)||!std::isfinite(maxxf)||!std::isfinite(minyf)||!std::isfinite(maxyf))return 0;
+  int minx=std::max(0,int(std::floor(std::max(-1.0f,minxf)))),maxx=std::min(int(width_)-1,int(std::ceil(std::min(float(width_),maxxf))));
+  int miny=std::max(0,int(std::floor(std::max(-1.0f,minyf)))),maxy=std::min(int(height_)-1,int(std::ceil(std::min(float(height_),maxyf))));
+  if(minx>maxx||miny>maxy)return 0;size_t written=0;
+  for(int y=miny;y<=maxy;++y)for(int x=minx;x<=maxx;++x){
+   float px=float(x)+0.5f,py=float(y)+0.5f;
+   float wa=edge(b.x,b.y,c.x,c.y,px,py)/area,wb=edge(c.x,c.y,a.x,a.y,px,py)/area,wc=1.0f-wa-wb;
+   if(wa<-1e-6f||wb<-1e-6f||wc<-1e-6f)continue;
+   float z=wa*a.z+wb*b.z+wc*c.z;
+   if(!depth_.testAndWrite(uint32_t(x),uint32_t(y),z,state.depthTest,false))continue;
+   PixelInput in{};in.u=wa*a.u+wb*b.u+wc*c.u;in.v=wa*a.v+wb*b.v+wc*c.v;in.z=z;
+   in.color=interpolateColor(a.color,b.color,c.color,wa,wb,wc);
+   uint32_t shaded;if(!PixelStage::shade(in,state,textures,textureId,shaded))continue;
+   size_t at=size_t(y)*width_+uint32_t(x);
+   color_[at]=state.blend?alliance::gpu::TextureUnit::blendSrcOver(shaded,color_[at]):shaded;
+   if(state.depthWrite)depth_.testAndWrite(uint32_t(x),uint32_t(y),z,false,true);
+   ++written;
+  }return written;
+ }
+ const uint32_t* framebuffer()const{return color_.data();}
+ uint32_t width()const{return width_;}uint32_t height()const{return height_;}
 };
 }
 
