@@ -158,6 +158,60 @@ public:
 
 // Xbox 360 GPU is not emulated here: this deterministic software command processor
 // is a testable abstraction for render-state and framebuffer plumbing.
+
+// Xenos command processor (PM4-style packet front-end). This provides real
+// packet decoding/register state and fault reporting; it is not yet a full
+// shader/ROP implementation or cycle-accurate Xenos.
+namespace alliance::xenos {
+enum class Fault:uint8_t{None,TruncatedPacket,RegisterOutOfRange,UnsupportedOpcode,CommandBudget};
+struct Result{Fault fault=Fault::None;size_t consumed=0;uint32_t packet=0;};
+class CommandProcessor {
+ static constexpr size_t RegisterCount=0x5000;
+ std::array<uint32_t,RegisterCount> regs{};
+ uint64_t packets=0,drawCalls=0;
+ uint32_t lastFaultWord=0;
+ static uint32_t type(uint32_t h){return h>>30;}
+ static uint32_t count(uint32_t h){return ((h>>16)&0x3fff)+1;}
+ static uint32_t regIndex(uint32_t h){return h&0x7fff;}
+ static uint32_t opcode(uint32_t h){return (h>>8)&0xff;}
+ bool writeReg(uint32_t index,uint32_t value){if(index>=regs.size())return false;regs[index]=value;return true;}
+public:
+ Result execute(const uint32_t*words,size_t length,size_t budget=100000){
+  Result out{};if(!words&&length){out.fault=Fault::TruncatedPacket;return out;}
+  size_t p=0;while(p<length){
+   if(out.packet>=budget){out.fault=Fault::CommandBudget;out.consumed=p;return out;}
+   uint32_t h=words[p++],t=type(h);++out.packet;++packets;
+   if(t==2)continue; // NOP
+   if(t==0){size_t n=count(h);uint32_t base=regIndex(h);if(n>length-p){out.fault=Fault::TruncatedPacket;lastFaultWord=h;break;}
+    for(size_t i=0;i<n;++i)if(!writeReg(base+uint32_t(i),words[p+i])){out.fault=Fault::RegisterOutOfRange;lastFaultWord=h;break;}
+    if(out.fault!=Fault::None)break;p+=n;continue;
+   }
+   if(t==1){if(length-p<1){out.fault=Fault::TruncatedPacket;lastFaultWord=h;break;}
+    uint32_t a=(h>> 0)&0x7ff,b=(h>>11)&0x7ff;if(!writeReg(a,words[p])||!writeReg(b,words[p])){out.fault=Fault::RegisterOutOfRange;lastFaultWord=h;break;}++p;continue;
+   }
+   if(t==3){size_t n=count(h);uint32_t op=opcode(h);if(n>length-p){out.fault=Fault::TruncatedPacket;lastFaultWord=h;break;}
+    // Recognized packet families: event/state synchronization, draw initiators,
+    // and register writes. Draw packets are accounted for; vertex fetch/shaders
+    // are intentionally not fabricated until their real semantics are added.
+    switch(op){
+     case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16: case 0x17: case 0x18: case 0x19: case 0x1a: case 0x1b: case 0x1c: case 0x1d: case 0x1e: case 0x1f: break;
+     case 0x2d: case 0x2e: case 0x2f: ++drawCalls;break;
+     case 0x68: if(n>=2){uint32_t base=words[p]&0x7fff;for(size_t i=1;i<n;++i)if(!writeReg(base+uint32_t(i-1),words[p+i])){out.fault=Fault::RegisterOutOfRange;break;}}break;
+     default: out.fault=Fault::UnsupportedOpcode;lastFaultWord=h;break;
+    }
+    if(out.fault!=Fault::None)break;p+=n;continue;
+   }
+   out.fault=Fault::UnsupportedOpcode;lastFaultWord=h;break;
+  }
+  out.consumed=p;return out;
+ }
+ uint32_t reg(uint32_t i)const{return i<regs.size()?regs[i]:0;}
+ uint64_t packetCount()const{return packets;}
+ uint64_t drawCount()const{return drawCalls;}
+ uint32_t lastFault()const{return lastFaultWord;}
+ void reset(){regs.fill(0);packets=drawCalls=0;lastFaultWord=0;}
+};
+}
 namespace alliance::gpu {
 enum class Opcode:uint8_t{SetColor,Clear,FillRect,Present,Triangle};
 struct Command{Opcode op;uint32_t a=0,b=0,c=0,d=0,e=0,f=0,g=0;};
