@@ -1080,6 +1080,10 @@ public:
   context.pc=context.lr;return ImportDispatchStatus::Handled;
  }
  size_t thunkCount()const{return bindings_.size();}
+ size_t knownThunkCount()const{
+  size_t count=0;for(const auto&entry:bindings_)if(entry.second.known)++count;return count;
+ }
+ size_t unknownOrdinalThunkCount()const{return thunkCount()-knownThunkCount();}
  size_t implementedThunkCount()const{
   size_t count=0;
   for(const auto&entry:bindings_){
@@ -1088,6 +1092,7 @@ public:
   }
   return count;
  }
+ size_t knownButUnimplementedThunkCount()const{return knownThunkCount()-implementedThunkCount();}
  size_t unimplementedThunkCount()const{return thunkCount()-implementedThunkCount();}
 };
 
