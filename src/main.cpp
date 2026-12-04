@@ -676,7 +676,9 @@ struct XexMetadata{
  uint32_t moduleFlags=0,fileDataOffset=0,securityInfoOffset=0,entryPoint=0;
  uint32_t imageSize=0,loadAddress=0,pageDescriptorCount=0;
  uint32_t fileFormatInfoOffset=0,fileFormatInfoSize=0,encryptionType=0,compressionType=0;
- bool hasEntryPoint=false,hasFileFormatInfo=false;
+ uint32_t titleId=0;
+ bool hasEntryPoint=false,hasFileFormatInfo=false,hasExecutionInfo=false;
+ std::vector<std::string> staticLibraries;
  uint32_t optionalHeaders=0;uint64_t fileSize=0;
 };
 enum class XexLoadStatus:uint8_t{Ok,IoError,TooSmall,BadMagic,HeaderBounds,SecurityBounds,OptionalHeaderBounds,MissingEntryPoint,UnsupportedEncryption,UnsupportedCompression,UnsupportedLayout};
@@ -715,6 +717,26 @@ public:
    uint8_t pair[8];if(!readAt(f,0x18ull+uint64_t(i)*8,pair,8,m.fileSize))return{XexLoadStatus::IoError,m};
    uint32_t key=be32(pair),value=be32(pair+4),kind=key&0xffu;
    if(key==0x00010100u){m.entryPoint=value;m.hasEntryPoint=true;}
+   if(key==0x00040006u){
+    uint8_t info[0x18];
+    if(!readAt(f,value,info,sizeof info,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
+    m.titleId=be32(info+12);m.hasExecutionInfo=true;
+   }
+   if(key==0x000200ffu){
+    uint8_t sizeBytes[4];
+    if(!readAt(f,value,sizeBytes,4,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
+    const uint32_t libraryBytes=be32(sizeBytes);
+    if(libraryBytes<4||(libraryBytes-4)%16||uint64_t(value)+libraryBytes>m.fileSize||
+       (libraryBytes-4)/16>256)return{XexLoadStatus::OptionalHeaderBounds,m};
+    for(uint32_t n=0;n<(libraryBytes-4)/16;++n){
+     uint8_t record[16];
+     if(!readAt(f,uint64_t(value)+4ull+uint64_t(n)*16,record,sizeof record,m.fileSize))
+      return{XexLoadStatus::OptionalHeaderBounds,m};
+     size_t nameLength=0;while(nameLength<8&&record[nameLength])++nameLength;
+     if(!nameLength)return{XexLoadStatus::OptionalHeaderBounds,m};
+     m.staticLibraries.emplace_back(reinterpret_cast<const char*>(record),nameLength);
+    }
+   }
    if(key==0x000003ffu){
     m.fileFormatInfoOffset=value;m.hasFileFormatInfo=true;
     uint8_t info[8];if(!readAt(f,value,info,sizeof info,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
@@ -1236,6 +1258,11 @@ static void AppendXexMetadataReport(const std::filesystem::path&path,std::wstrin
  report+=L"Image load address: "+hex32(m.loadAddress)+L"\n";
  report+=L"Image size: "+std::to_wstring(m.imageSize)+L" bytes\n";
  report+=L"Security page descriptors: "+std::to_wstring(m.pageDescriptorCount)+L"\n";
+ if(m.hasExecutionInfo)report+=L"Title ID: "+hex32(m.titleId)+L"\n";
+ if(!m.staticLibraries.empty()){
+  report+=L"Static libraries: "+std::to_wstring(m.staticLibraries.size())+L"\n";
+  for(const auto&name:m.staticLibraries)report+=L"  "+std::wstring(name.begin(),name.end())+L"\n";
+ }
  report+=L"File-format info offset: "+(m.hasFileFormatInfo?hex32(m.fileFormatInfoOffset):L"not present")+L"\n";
  if(m.hasFileFormatInfo){
   report+=L"Encryption type: "+std::to_wstring(m.encryptionType)+L"\n";
