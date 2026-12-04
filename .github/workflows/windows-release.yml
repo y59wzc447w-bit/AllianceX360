@@ -25,8 +25,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Configure
         run: cmake -S . -B build -DBUILD_TESTING=ON
-      - name: Build scheduler tests
-        run: cmake --build build --target AllianceX360SchedulerTests --parallel
+      - name: Build portable regression tests
+        run: cmake --build build --parallel
       - name: Run portable regression tests
         run: ctest --test-dir build --output-on-failure -R "AllianceX360.(Scheduler|XexSecurity)"
   build:
