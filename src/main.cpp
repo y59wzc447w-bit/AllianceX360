@@ -602,8 +602,8 @@ public:
   auto x=loader_.inspect(path);if(!x.metadata.hasEntryPoint)return{BootStatus::InvalidXex,0,0};
   uint32_t entry=x.metadata.entryPoint;
   if((entry&3u)||!memory.contains(entry,4))return{BootStatus::EntryNotMapped,0,entry};
-  if(stackPointer<16||!memory.contains(stackPointer-16,16))return{BootStatus::StackNotMapped,0,entry};
-  alliance::kernel::PpcContext c{};c.pc=entry;c.gpr[1]=stackPointer&~uint64_t(15);
+  uint32_t alignedStack=stackPointer&~15u;if(alignedStack<16||!memory.contains(alignedStack-16,16))return{BootStatus::StackNotMapped,0,entry};
+  alliance::kernel::PpcContext c{};c.pc=entry;c.gpr[1]=alignedStack;
   uint32_t id=scheduler.create(priority,c);if(!id)return{BootStatus::ThreadCreationFailed,0,entry};
   return{BootStatus::Started,id,entry};
  }
