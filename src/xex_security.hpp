@@ -136,4 +136,71 @@ inline bool VerifyXexPageDescriptorChain(
   return imageOffset == image.size();
 }
 
+
+// Verifies the hash-linked container blocks used by XEX2 Normal/LZX
+// compression. The caller must pass the already-decrypted image stream and
+// the first block's size/hash from FILE_FORMAT_INFO. This validates framing
+// and integrity only; it does not decompress the LZX payload.
+inline bool VerifyXexNormalBlockChain(
+    const std::vector<uint8_t>& decryptedData,
+    uint32_t firstBlockSize,
+    const std::array<uint8_t, 20>& firstBlockHash) {
+  if (decryptedData.empty() || firstBlockSize < 26)
+    return false;
+
+  size_t offset = 0;
+  size_t blockSize = firstBlockSize;
+  std::array<uint8_t, 20> expectedHash = firstBlockHash;
+
+  while (true) {
+    if (blockSize < 26 || offset > decryptedData.size() ||
+        blockSize > decryptedData.size() - offset)
+      return false;
+    const size_t blockEnd = offset + blockSize;
+
+    std::array<uint8_t, 20> computedHash{};
+    if (!ComputeSha1(decryptedData.data() + offset, blockSize, computedHash) ||
+        computedHash != expectedHash)
+      return false;
+
+    const uint8_t* block = decryptedData.data() + offset;
+    const uint32_t nextBlockSize =
+        (uint32_t(block[0]) << 24) | (uint32_t(block[1]) << 16) |
+        (uint32_t(block[2]) << 8) | uint32_t(block[3]);
+    std::array<uint8_t, 20> nextBlockHash{};
+    for (size_t i = 0; i < nextBlockHash.size(); ++i)
+      nextBlockHash[i] = block[4 + i];
+
+    // Validate the 16-bit big-endian chunk framing after the 24-byte
+    // next-block descriptor. A zero-sized chunk terminates this block.
+    size_t cursor = offset + 24;
+    bool terminated = false;
+    while (cursor + 2 <= blockEnd) {
+      const uint16_t chunkSize =
+          static_cast<uint16_t>((uint16_t(decryptedData[cursor]) << 8) |
+                                uint16_t(decryptedData[cursor + 1]));
+      cursor += 2;
+      if (!chunkSize) {
+        terminated = true;
+        break;
+      }
+      if (chunkSize > blockEnd - cursor)
+        return false;
+      cursor += chunkSize;
+    }
+    if (!terminated)
+      return false;
+
+    offset = blockEnd;
+    if (!nextBlockSize)
+      return offset == decryptedData.size();
+
+    if (nextBlockSize < 26 || offset >= decryptedData.size() ||
+        nextBlockSize > decryptedData.size() - offset)
+      return false;
+    blockSize = nextBlockSize;
+    expectedHash = nextBlockHash;
+  }
+}
+
 }  // namespace alliance::runtime
