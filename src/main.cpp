@@ -1253,7 +1253,7 @@ public:
 // executable memory. This avoids treating encrypted/compressed XEX bytes as raw code.
 namespace alliance::runtime {
 enum class BootStatus:uint8_t{
- Started,InvalidXex,ExtractionFailed,MappingFailed,EntryNotMapped,StackNotMapped,
+ Started,InvalidXex,ExtractionFailed,UnsupportedEncryption,UnsupportedCompression,MalformedCompression,ExtractionIoError,ImageTooLarge,InvalidExtractedPe,MappingFailed,EntryNotMapped,StackNotMapped,
  ImportTableInvalid,ImportRecordsInvalid,ImportLinkFailed,ThreadCreationFailed
 };
 struct BootResult{
@@ -1497,7 +1497,7 @@ static void Launch(){
  auto result=boot.boot(path,memory,scheduler,exports,linker);
  auto statusName=[](alliance::runtime::BootStatus s)->const wchar_t*{
   using S=alliance::runtime::BootStatus;
-  switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (encrypted/compressed format may be unsupported)";case S::MappingFailed:return L"PE image mapping/rebasing failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
+  switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (unspecified extractor error)";case S::UnsupportedEncryption:return L"XEX encryption is unsupported (requires valid console-derived key material)";case S::UnsupportedCompression:return L"XEX Normal/LZX compression is unsupported";case S::MalformedCompression:return L"XEX Basic compression block table is malformed";case S::ExtractionIoError:return L"File I/O failed while extracting XEX";case S::ImageTooLarge:return L"XEX image exceeds the 256 MiB safety limit";case S::InvalidExtractedPe:return L"Extracted payload does not contain a valid PE image";case S::MappingFailed:return L"PE image mapping/rebasing failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
  };
  report+=L"Boot pipeline: "+std::wstring(statusName(result.status))+L"\n";
  if(result.status==alliance::runtime::BootStatus::Started){
