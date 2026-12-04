@@ -1475,7 +1475,16 @@ static void PollGuideButton(HWND){ }
 #endif
 
 static void Launch(){size_t n=SelectedItemIndex();if(n==SIZE_MAX){SetStatus(L"Select a title in the library first.");return;}std::filesystem::path p=gItems[n];if(!std::filesystem::is_regular_file(p)){SetStatus(L"Selected file no longer exists.");return;}auto ext=p.extension();if(ext==L".xex"||ext==L".XEX"){std::wstring report;bool valid=InspectXex(p,report);if(valid){AppendXexMetadataReport(p,report);AppendXexImportReport(p,report);report+=L"\n\nRuntime status: metadata analysis only. Successful PE extraction does not establish that the image can boot or execute; relocations, complete import coverage, PPC instruction coverage and console services remain incomplete.";}MessageBoxW(GetActiveWindow(),report.c_str(),valid?L"XEX2 advanced analysis":L"XEX validation failed",valid?MB_ICONINFORMATION:MB_ICONERROR);SetStatus(valid?L"XEX2 advanced analysis complete. Runtime execution remains experimental.":L"XEX validation failed.");return;}HINSTANCE r=ShellExecuteW(GetActiveWindow(),L"open",p.c_str(),nullptr,p.parent_path().c_str(),SW_SHOWNORMAL);if((INT_PTR)r<=32){SetStatus(L"Windows failed to start this application.");return;}SetStatus(L"Launch request sent to Windows.");}
-static void Mode(const wchar_t*m){gMode=m;Save();InvalidateRect(GetActiveWindow(),nullptr,TRUE);std::wstring s=L"Dashboard theme switched: "+gMode;SetStatus(s.c_str());}
+static void Mode(const wchar_t*m){
+ if(!m)return;
+ gMode=m;
+ // Keep the five-tile carousel's focus valid and refresh every dashboard surface.
+ gCarouselIndex=0;gCarouselPosition=0.0;gCarouselAnimating=false;
+ if(HWND h=GetActiveWindow()){KillTimer(h,1);InvalidateRect(h,nullptr,TRUE);}
+ Save();
+ std::wstring status=L"Dashboard mode: "+gMode+L" · carousel reset to HOME";
+ SetStatus(status.c_str());
+}
 static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM w,LPARAM l){switch(msg){
 case WM_CREATE:
  gFont=CreateFontW(17,0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
@@ -1581,18 +1590,22 @@ case WM_PAINT:{
  COLORREF accentDark=gMode==L"Blades"?RGB(18,75,145):(gMode==L"Metro"?RGB(0,88,112):RGB(45,112,48));
  COLORREF topColor=gMode==L"Blades"?RGB(232,244,255):(gMode==L"Metro"?RGB(230,250,250):RGB(245,251,241));
  COLORREF floorColor=gMode==L"Blades"?RGB(12,20,36):(gMode==L"Metro"?RGB(8,28,32):RGB(18,21,20));
+ COLORREF textPrimary=gMode==L"Blades"?RGB(235,246,255):(gMode==L"Metro"?RGB(235,255,255):RGB(25,49,32));
+ COLORREF textSecondary=gMode==L"Blades"?RGB(135,190,235):(gMode==L"Metro"?RGB(120,210,215):RGB(62,95,67));
+ COLORREF floorLine=gMode==L"Blades"?RGB(36,58,92):(gMode==L"Metro"?RGB(25,70,78):RGB(74,87,78));
+ COLORREF tileLabel=gMode==L"NXE"?RGB(29,55,34):RGB(230,245,250);
  // Theme-specific atmosphere and reflective floor.
  for(int y=0;y<height;y+=3){double t=double(y)/std::max(1,height);int red=int(GetRValue(topColor)*(1.0-t)+GetRValue(floorColor)*t),green=int(GetGValue(topColor)*(1.0-t)+GetGValue(floorColor)*t),blue=int(GetBValue(topColor)*(1.0-t)+GetBValue(floorColor)*t);HBRUSH b=CreateSolidBrush(RGB(red,green,blue));RECT band{0,y,width,std::min(height,y+3)};FillRect(dc,&band,b);DeleteObject(b);}
- int horizon=330;HPEN horizonPen=CreatePen(PS_SOLID,1,RGB(165,202,162));HGDIOBJ oldPen=SelectObject(dc,horizonPen);MoveToEx(dc,0,horizon,nullptr);LineTo(dc,width,horizon);SelectObject(dc,oldPen);DeleteObject(horizonPen);
+ int horizon=330;HPEN horizonPen=CreatePen(PS_SOLID,1,accentDark);HGDIOBJ oldPen=SelectObject(dc,horizonPen);MoveToEx(dc,0,horizon,nullptr);LineTo(dc,width,horizon);SelectObject(dc,oldPen);DeleteObject(horizonPen);
  for(int y=horizon+1;y<height;y+=5){int shade=std::min(95,18+(y-horizon)/3);HBRUSH b=CreateSolidBrush(RGB(shade,shade+3,shade+2));RECT band{0,y,width,std::min(height,y+5)};FillRect(dc,&band,b);DeleteObject(b);}
  // Soft floor perspective lines.
- HPEN floorPen=CreatePen(PS_SOLID,1,RGB(74,87,78));oldPen=SelectObject(dc,floorPen);
+ HPEN floorPen=CreatePen(PS_SOLID,1,floorLine);oldPen=SelectObject(dc,floorPen);
  for(int i=-5;i<=5;++i){MoveToEx(dc,width/2+i*18,horizon,nullptr);LineTo(dc,width/2+i*95,height);}
  for(int y=horizon+28;y<height;y+=30){MoveToEx(dc,0,y,nullptr);LineTo(dc,width,y);}
  SelectObject(dc,oldPen);DeleteObject(floorPen);
- SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(25,49,32));
+ SetBkMode(dc,TRANSPARENT);SetTextColor(dc,textPrimary);
  if(gTitle)SelectObject(dc,gTitle);TextOutW(dc,24,16,L"AllianceX360",12);
- if(gFont)SelectObject(dc,gFont);SetTextColor(dc,RGB(62,95,67));
+ if(gFont)SelectObject(dc,gFont);SetTextColor(dc,textSecondary);
  const wchar_t*hint=L"XBOX 360  /  NXE EXPERIENCE";TextOutW(dc,26,51,hint,(int)wcslen(hint));
  const wchar_t*nav=L"HOME       GAMES       SOCIAL       MEDIA       SYSTEM";TextOutW(dc,24,96,nav,(int)wcslen(nav));
  // Perspective carousel: neighboring tiles recede; selected tile comes forward.
@@ -1611,15 +1624,15 @@ case WM_PAINT:{
   oldPen=SelectObject(dc,GetStockObject(NULL_PEN));oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
   SetTextColor(dc,RGB(250,255,240));SelectObject(dc,iconFont);RECT ir{left,top+size/7,left+size,top+size*3/4};DrawTextW(dc,icon,-1,&ir,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
   SelectObject(dc,gFont);SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(iconFont);
-  SetTextColor(dc,RGB(29,55,34));RECT label{cx-size,top+size+7,cx+size,top+size+34};DrawTextW(dc,gCarouselNames[i],-1,&label,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+  SetTextColor(dc,tileLabel);RECT label{cx-size,top+size+7,cx+size,top+size+34};DrawTextW(dc,gCarouselNames[i],-1,&label,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
  }
- SetTextColor(dc,RGB(33,62,38));const wchar_t*carouselHint=L"◀  MOVE     ENTER  OPEN     A  SELECT";TextOutW(dc,24,337,carouselHint,(int)wcslen(carouselHint));
+ SetTextColor(dc,textPrimary);const wchar_t*carouselHint=L"◀  MOVE     ENTER  OPEN     A  SELECT";TextOutW(dc,24,337,carouselHint,(int)wcslen(carouselHint));
  // The local game library remains available below the carousel.
  HBRUSH panel=CreateSolidBrush(floorColor);HPEN border=CreatePen(PS_SOLID,1,accentDark);oldPen=SelectObject(dc,border);HGDIOBJ oldBrush=SelectObject(dc,panel);
  RoundRect(dc,18,370,std::max(140,width-18),std::max(550,height-178),12,12);
  SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(panel);DeleteObject(border);
  SetTextColor(dc,accent);const wchar_t*library=L"MY GAMES  /  LOCAL LIBRARY";TextOutW(dc,25,351,library,(int)wcslen(library));
- SetTextColor(dc,RGB(126,168,132));const wchar_t*footer=L"A  SELECT     B  BACK     START  OPTIONS";SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);TextOutW(dc,std::max<int>(24,static_cast<int>(width)-extent.cx-24),height-29,footer,(int)wcslen(footer));
+ SetTextColor(dc,textSecondary);const wchar_t*footer=L"A  SELECT     B  BACK     START  OPTIONS";SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);TextOutW(dc,std::max<int>(24,static_cast<int>(width)-extent.cx-24),height-29,footer,(int)wcslen(footer));
  EndPaint(h,&ps);return 0;
 }
 case WM_DESTROY:KillTimer(h,1);KillTimer(h,2);Save();
