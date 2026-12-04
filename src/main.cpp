@@ -1223,6 +1223,38 @@ static void AppendXexImportReport(const std::filesystem::path&path,std::wstring&
  report+=L"Import records: "+std::to_wstring(total)+L"\n";
  report+=L"These are guest virtual addresses, not ordinal values. Ordinals and function-thunk addresses are decoded only after the PE image is mapped into guest memory.";
 }
+static void AppendXexMetadataReport(const std::filesystem::path&path,std::wstring&report){
+ alliance::runtime::XexLoader loader;auto parsed=loader.inspect(path);
+ auto hex32=[](uint32_t v){wchar_t b[16]{};wsprintfW(b,L"0x%08X",v);return std::wstring(b);};
+ report+=L"\n\nDecoded XEX2 metadata:\n";
+ if(parsed.status!=alliance::runtime::XexLoadStatus::UnsupportedLayout){
+  report+=L"Metadata parser status: "+std::to_wstring(static_cast<unsigned>(parsed.status))+L" (not a fully supported load layout).";
+  return;
+ }
+ const auto&m=parsed.metadata;
+ report+=L"Entry point: "+(m.hasEntryPoint?hex32(m.entryPoint):L"not present")+L"\n";
+ report+=L"Image load address: "+hex32(m.loadAddress)+L"\n";
+ report+=L"Image size: "+std::to_wstring(m.imageSize)+L" bytes\n";
+ report+=L"Security page descriptors: "+std::to_wstring(m.pageDescriptorCount)+L"\n";
+ report+=L"File-format info offset: "+(m.hasFileFormatInfo?hex32(m.fileFormatInfoOffset):L"not present")+L"\n";
+ if(m.hasFileFormatInfo){
+  report+=L"Encryption type: "+std::to_wstring(m.encryptionType)+L"\n";
+  report+=L"Compression type: "+std::to_wstring(m.compressionType)+L"\n";
+ }
+ auto extraction=loader.extractBaseImage(path);
+ const wchar_t*capability=L"not available";
+ switch(extraction.status){
+  case alliance::runtime::XexExtractStatus::Success:capability=L"PE image extracted and MZ/PE signatures validated";break;
+  case alliance::runtime::XexExtractStatus::UnsupportedEncryption:capability=L"blocked: encryption is not supported";break;
+  case alliance::runtime::XexExtractStatus::UnsupportedCompression:capability=L"blocked: compression mode is not supported";break;
+  case alliance::runtime::XexExtractStatus::MalformedBlocks:capability=L"blocked: malformed compression block table";break;
+  case alliance::runtime::XexExtractStatus::ImageTooLarge:capability=L"blocked: image exceeds safety limit";break;
+  case alliance::runtime::XexExtractStatus::InvalidPe:capability=L"blocked: extracted image is not a valid PE";break;
+  case alliance::runtime::XexExtractStatus::IoError:capability=L"blocked: file I/O error";break;
+  default:break;
+ }
+ report+=L"Current extraction capability: "+std::wstring(capability)+L"\n";
+}
 static void ExportXexPe(const std::filesystem::path& source){
  alliance::runtime::XexLoader loader;auto result=loader.extractBaseImage(source);
  if(result.status!=alliance::runtime::XexExtractStatus::Success){
@@ -1246,7 +1278,7 @@ static void ExportXexPe(const std::filesystem::path& source){
  SetStatus(L"PE image extracted. This does not mean the Xbox game can run in Windows.");
  MessageBoxW(GetActiveWindow(),L"PE image extracted and signature-checked. Xbox imports, relocations, PPC execution and console services are still required to run the game.",L"XEX PE extraction complete",MB_ICONINFORMATION);
 }
-static void Launch(){size_t n=SelectedItemIndex();if(n==SIZE_MAX){SetStatus(L"Select a title in the library first.");return;}std::filesystem::path p=gItems[n];if(!std::filesystem::is_regular_file(p)){SetStatus(L"Selected file no longer exists.");return;}auto ext=p.extension();if(ext==L".xex"||ext==L".XEX"){std::wstring report;bool valid=InspectXex(p,report);MessageBoxW(GetActiveWindow(),report.c_str(),valid?L"XEX2 container inspection":L"XEX validation failed",valid?MB_ICONINFORMATION:MB_ICONERROR);SetStatus(valid?L"XEX2 container validated. CPU/runtime execution is not implemented yet.":L"XEX validation failed.");return;}HINSTANCE r=ShellExecuteW(GetActiveWindow(),L"open",p.c_str(),nullptr,p.parent_path().c_str(),SW_SHOWNORMAL);if((INT_PTR)r<=32){SetStatus(L"Windows failed to start this application.");return;}SetStatus(L"Launch request sent to Windows.");}
+static void Launch(){size_t n=SelectedItemIndex();if(n==SIZE_MAX){SetStatus(L"Select a title in the library first.");return;}std::filesystem::path p=gItems[n];if(!std::filesystem::is_regular_file(p)){SetStatus(L"Selected file no longer exists.");return;}auto ext=p.extension();if(ext==L".xex"||ext==L".XEX"){std::wstring report;bool valid=InspectXex(p,report);if(valid){AppendXexMetadataReport(p,report);AppendXexImportReport(p,report);report+=L"\n\nRuntime status: metadata analysis only. Successful PE extraction does not establish that the image can boot or execute; relocations, complete import coverage, PPC instruction coverage and console services remain incomplete.";}MessageBoxW(GetActiveWindow(),report.c_str(),valid?L"XEX2 advanced analysis":L"XEX validation failed",valid?MB_ICONINFORMATION:MB_ICONERROR);SetStatus(valid?L"XEX2 advanced analysis complete. Runtime execution remains experimental.":L"XEX validation failed.");return;}HINSTANCE r=ShellExecuteW(GetActiveWindow(),L"open",p.c_str(),nullptr,p.parent_path().c_str(),SW_SHOWNORMAL);if((INT_PTR)r<=32){SetStatus(L"Windows failed to start this application.");return;}SetStatus(L"Launch request sent to Windows.");}
 static void Mode(const wchar_t*m){gMode=m;Save();InvalidateRect(GetActiveWindow(),nullptr,TRUE);std::wstring s=L"Dashboard theme switched: "+gMode;SetStatus(s.c_str());}
 static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM w,LPARAM l){switch(msg){
 case WM_CREATE:
@@ -1279,20 +1311,20 @@ case WM_PAINT:{
  const std::wstring tagline=L"XBOX 360 EXPERIENCE     /     "+gMode+L" DASHBOARD";
  TextOutW(dc,26,49,tagline.c_str(),(int)tagline.size());
  HPEN accentPen=CreatePen(PS_SOLID,3,accent);HGDIOBJ oldPen=SelectObject(dc,accentPen);
- MoveToEx(dc,24,75,nullptr);LineTo(dc,std::max(24,r.right-24),75);
+ MoveToEx(dc,24,75,nullptr);LineTo(dc,(r.right>24?r.right-24:24),75);
  SelectObject(dc,oldPen);DeleteObject(accentPen);
  // Subtle section backplates give the library and details area an NXE-style panel treatment.
  HBRUSH panelBrush=CreateSolidBrush(panel);HPEN edge=CreatePen(PS_SOLID,1,RGB(48,66,86));
  oldPen=SelectObject(dc,edge);HGDIOBJ oldBrush=SelectObject(dc,panelBrush);
- RoundRect(dc,18,176,std::max(140,r.right-18),std::max(300,r.bottom-178),12,12);
- RoundRect(dc,18,std::max(300,r.bottom-174),std::max(140,r.right-18),std::max(340,r.bottom-136),10,10);
+ RoundRect(dc,18,176,(r.right>140?r.right-18:140),(r.bottom>300?r.bottom-178:300),12,12);
+ RoundRect(dc,18,(r.bottom>300?r.bottom-174:300),std::max(140,r.right-18),(r.bottom>340?r.bottom-136:340),10,10);
  SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(panelBrush);DeleteObject(edge);
  SetTextColor(dc,muted);
  const wchar_t*libraryLabel=L"MY GAME LIBRARY";TextOutW(dc,25,158,libraryLabel,(int)wcslen(libraryLabel));
  const wchar_t*detailsLabel=L"SELECTED TITLE";TextOutW(dc,25,r.bottom-195,detailsLabel,(int)wcslen(detailsLabel));
  const wchar_t*footer=L"LOCAL LIBRARY  •  XEX INSPECTION  •  WINDOWS APP LAUNCH";
  SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);
- TextOutW(dc,std::max(24,r.right-extent.cx-24),r.bottom-29,footer,(int)wcslen(footer));
+ TextOutW(dc,(r.right>extent.cx+24?r.right-extent.cx-24:24),r.bottom-29,footer,(int)wcslen(footer));
  EndPaint(h,&ps);return 0;
 }
 case WM_DESTROY:Save();if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);PostQuitMessage(0);return 0;
