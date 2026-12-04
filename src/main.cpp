@@ -1134,7 +1134,7 @@ static std::wstring FormatXexVersion(uint32_t v){
 // It maps headers/sections into guest AddressSpace but deliberately refuses
 // rebasing and does not resolve Xbox imports or apply relocation records.
 namespace alliance::runtime {
-enum class PeMapStatus:uint8_t{Mapped,InvalidImage,UnsupportedMachine,UnsupportedRebase,BoundsError,MemoryError};
+enum class PeMapStatus:uint8_t{Mapped,InvalidImage,UnsupportedMachine,UnsupportedRebase,RelocationInvalid,BoundsError,MemoryError};
 struct PeMapResult{PeMapStatus status=PeMapStatus::InvalidImage;uint32_t base=0,size=0,entryPoint=0;};
 class PeImageMapper{
  static uint16_t le16(const uint8_t*p){return uint16_t(p[0])|(uint16_t(p[1])<<8);}
@@ -1154,7 +1154,7 @@ public:
   const uint32_t preferred=le32(opt+28),imageSize=le32(opt+56),headersSize=le32(opt+60),entryRva=le32(opt+16);
   if(!imageSize||imageSize>256u*1024u*1024u||!headersSize||headersSize>imageSize||
      !range(file.size(),0,headersSize)||!range(imageSize,entryRva,1))return{PeMapStatus::BoundsError};
-  if(preferred!=guestBase)return{PeMapStatus::UnsupportedRebase};
+  const uint32_t relocationDelta=guestBase-preferred;
   const uint64_t sectionTable=uint64_t(pe)+24+optionalSize;
   if(!range(file.size(),sectionTable,uint64_t(sections)*40))return{PeMapStatus::BoundsError};
   std::vector<uint8_t> mapped;
@@ -1178,6 +1178,35 @@ public:
    if(rawSize)std::copy_n(file.data()+rawOffset,rawSize,mapped.data()+virtualAddress);
   }
   if(!entryExecutable)return{PeMapStatus::InvalidImage};
+  // Apply PE32 IMAGE_REL_BASED_HIGHLOW fixups when the guest load address
+  // differs from ImageBase. Unsupported relocation kinds fail closed.
+  if(relocationDelta){
+   if(optionalSize<96u+6u*8u)return{PeMapStatus::RelocationInvalid};
+   const uint32_t relocRva=le32(opt+96u+5u*8u),relocSize=le32(opt+96u+5u*8u+4u);
+   if(!relocRva||relocSize<8u||!range(imageSize,relocRva,relocSize))
+    return{PeMapStatus::RelocationInvalid};
+   uint32_t cursor=0;
+   while(cursor<relocSize){
+    if(relocSize-cursor<8u)return{PeMapStatus::RelocationInvalid};
+    const uint8_t*block=mapped.data()+relocRva+cursor;
+    const uint32_t pageRva=le32(block),blockSize=le32(block+4);
+    if(blockSize<8u||(blockSize&1u)||blockSize>relocSize-cursor||
+       !range(imageSize,pageRva,1u))return{PeMapStatus::RelocationInvalid};
+    for(uint32_t pos=8u;pos<blockSize;pos+=2u){
+     const uint16_t item=le16(block+pos),type=item>>12,offset=item&0xfffu;
+     if(type==0)continue; // IMAGE_REL_BASED_ABSOLUTE padding
+     if(type!=3)return{PeMapStatus::RelocationInvalid}; // HIGHLOW
+     const uint64_t targetRva=uint64_t(pageRva)+offset;
+     if(!range(imageSize,targetRva,4u))return{PeMapStatus::RelocationInvalid};
+     uint8_t*value=mapped.data()+targetRva;
+     uint32_t oldValue=le32(value),fixed=oldValue+relocationDelta;
+     value[0]=uint8_t(fixed);value[1]=uint8_t(fixed>>8);
+     value[2]=uint8_t(fixed>>16);value[3]=uint8_t(fixed>>24);
+    }
+    cursor+=blockSize;
+   }
+   if(cursor!=relocSize)return{PeMapStatus::RelocationInvalid};
+  }
   if(uint64_t(guestBase)+imageSize>0x100000000ull)return{PeMapStatus::BoundsError};
   if(!memory.reserve(guestBase,imageSize))return{PeMapStatus::MemoryError};
   if(!memory.write(guestBase,mapped.data(),mapped.size())){
