@@ -9,3 +9,13 @@ if(WIN32)
 else()
   message(FATAL_ERROR "AllianceX360 currently requires Windows (Win32 dashboard).")
 endif()
+
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(AllianceX360CryptoTests tests/xex_crypto_vectors.cpp)
+  target_compile_features(AllianceX360CryptoTests PRIVATE cxx_std_20)
+  target_compile_definitions(AllianceX360CryptoTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_link_libraries(AllianceX360CryptoTests PRIVATE bcrypt)
+  add_test(NAME AllianceX360.AES128CBC COMMAND AllianceX360CryptoTests)
+endif()
