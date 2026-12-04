@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <unordered_map>
+#include <functional>
 #include "xbox_export_tables.hpp"
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shell32.lib")
@@ -221,16 +222,22 @@ public:
 // Cooperative guest execution bridge: schedules a kernel thread and advances its
 // PPC context through bounded instruction quanta. Faults stop that guest thread.
 namespace alliance::runtime {
-enum class ExecutionStop:uint8_t{QuantumComplete,NoRunnableThread,MemoryFault,UnsupportedInstruction};
+enum class ExecutionStop:uint8_t{QuantumComplete,NoRunnableThread,MemoryFault,UnsupportedInstruction,ImportNotImplemented};
 struct ExecutionReport{ExecutionStop stop=ExecutionStop::NoRunnableThread;uint32_t threadId=0,instructions=0,faultInstruction=0;};
 class ExecutionLoop{
- PpcCore cpu_; alliance::kernel::Scheduler& scheduler_; AddressSpace& memory_;
+ PpcCore cpu_; alliance::kernel::Scheduler& scheduler_; AddressSpace& memory_;GuestImportLinker*imports_=nullptr;
 public:
- ExecutionLoop(alliance::kernel::Scheduler& s,AddressSpace& m):scheduler_(s),memory_(m){}
+ ExecutionLoop(alliance::kernel::Scheduler& s,AddressSpace& m,GuestImportLinker*imports=nullptr):scheduler_(s),memory_(m),imports_(imports){}
  ExecutionReport runQuantum(uint32_t budget=1000){
   auto*t=scheduler_.schedule();if(!t)return{ExecutionStop::NoRunnableThread,0,0,0};
   const uint32_t id=t->id;auto*live=scheduler_.thread(id);if(!live)return{ExecutionStop::NoRunnableThread,0,0,0};
-  for(uint32_t n=0;n<budget;++n){auto result=cpu_.step(live->context,memory_);
+  for(uint32_t n=0;n<budget;++n){
+   if(imports_){
+    auto dispatch=imports_->dispatch(live->context.pc,live->context,memory_);
+    if(dispatch==ImportDispatchStatus::Handled)continue;
+    if(dispatch==ImportDispatchStatus::NotImplemented){uint32_t pc=live->context.pc;scheduler_.terminate(id);return{ExecutionStop::ImportNotImplemented,id,n,pc};}
+   }
+   auto result=cpu_.step(live->context,memory_);
    if(result.status==CpuStatus::MemoryFault){scheduler_.terminate(id);return{ExecutionStop::MemoryFault,id,n,result.instruction};}
    if(result.status==CpuStatus::UnsupportedInstruction){scheduler_.terminate(id);return{ExecutionStop::UnsupportedInstruction,id,n,result.instruction};}
   }
@@ -779,6 +786,78 @@ public:
   auto entry=lib->second.find(ordinal);return entry==lib->second.end()?nullptr:&entry->second;
  }
 };
+
+// Guest import thunks are guest PPC trap stubs, never host function pointers.
+// The execution loop recognizes their guest addresses and dispatches only
+// explicitly registered AllianceX360 handlers.
+enum class ImportLinkStatus:uint8_t{Linked,NoImports,TooManyImports,AddressSpaceExhausted,MemoryError};
+enum class ImportDispatchStatus:uint8_t{NotThunk,Handled,NotImplemented};
+struct ImportBinding {
+ std::string library,name;
+ uint16_t ordinal=0;
+ uint32_t guestAddress=0;
+ bool known=false,isVariable=false;
+};
+class GuestImportLinker {
+ using Handler=std::function<bool(alliance::kernel::PpcContext&,AddressSpace&)>;
+ std::unordered_map<uint32_t,ImportBinding> bindings_;
+ std::unordered_map<std::string,Handler> handlers_;
+ static std::string key(const std::string&library,uint16_t ordinal){
+  std::string k=library;for(char&c:k)if(c>='A'&&c<='Z')c=char(c-'A'+'a');
+  if(k=="xboxkrnl")k="xboxkrnl.exe";if(k=="xam")k="xam.xex";
+  k.push_back('#');k+=std::to_string(ordinal);return k;
+ }
+public:
+ ImportLinkStatus link(const ImportParseResult&imports,const XboxExportRegistry&exports,AddressSpace&memory){
+  if(imports.status!=ImportParseStatus::Success)return imports.status==ImportParseStatus::NoImportTable?ImportLinkStatus::NoImports:ImportLinkStatus::MemoryError;
+  size_t count=0;for(const auto&lib:imports.libraries)for(const auto&imp:lib.imports){
+   const auto*e=exports.resolve(lib.name,imp.ordinal);if(!e||!e->isVariable)++count;
+  }
+  if(!count)return ImportLinkStatus::NoImports;
+  if(count>65536)return ImportLinkStatus::TooManyImports;
+  const uint64_t regionBytes=uint64_t(count)*8;
+  uint32_t base=0;bool reserved=false;
+  for(uint32_t attempt=0;attempt<256;++attempt){
+   uint32_t candidate=0x7f000000u-attempt*0x10000u;
+   if(uint64_t(candidate)+regionBytes>0x80000000ull)continue;
+   if(memory.reserve(candidate,static_cast<size_t>(regionBytes))){base=candidate;reserved=true;break;}
+  }
+  if(!reserved)return ImportLinkStatus::AddressSpaceExhausted;
+  std::vector<uint8_t> code;try{code.assign(static_cast<size_t>(regionBytes),0);}catch(...){return ImportLinkStatus::MemoryError;}
+  size_t slot=0;
+  try{
+   bindings_.clear();
+   for(const auto&lib:imports.libraries)for(const auto&imp:lib.imports){
+    const auto*e=exports.resolve(lib.name,imp.ordinal);
+    if(e&&e->isVariable)continue; // data exports need data mapping, not a call thunk
+    const uint32_t address=base+static_cast<uint32_t>(slot*8);
+    // PPC 'sc' trap followed by 'blr' as a fail-closed fallback.
+    const uint8_t stub[8]={0x44,0x00,0x00,0x02,0x4e,0x80,0x00,0x20};
+    std::copy_n(stub,8,code.data()+slot*8);
+    ImportBinding binding{lib.name,e?e->name:std::string(),imp.ordinal,address,e!=nullptr,false};
+    bindings_.emplace(address,std::move(binding));++slot;
+   }
+  }catch(...){return ImportLinkStatus::MemoryError;}
+  if(!memory.write(base,code.data(),code.size()))return ImportLinkStatus::MemoryError;
+  return ImportLinkStatus::Linked;
+ }
+ bool registerHandler(const std::string&library,uint16_t ordinal,Handler handler){
+  if(library.empty()||!handler)return false;
+  return handlers_.emplace(key(library,ordinal),std::move(handler)).second;
+ }
+ const ImportBinding* find(uint32_t guestAddress)const{
+  auto it=bindings_.find(guestAddress);return it==bindings_.end()?nullptr:&it->second;
+ }
+ ImportDispatchStatus dispatch(uint32_t guestAddress,alliance::kernel::PpcContext&context,AddressSpace&memory)const{
+  auto it=bindings_.find(guestAddress);if(it==bindings_.end())return ImportDispatchStatus::NotThunk;
+  auto handler=handlers_.find(key(it->second.library,it->second.ordinal));
+  if(handler==handlers_.end()||!it->second.known)return ImportDispatchStatus::NotImplemented;
+  if(!handler->second(context,memory))return ImportDispatchStatus::NotImplemented;
+  context.pc=context.lr;return ImportDispatchStatus::Handled;
+ }
+ size_t thunkCount()const{return bindings_.size();}
+};
+
 static std::wstring FormatXexVersion(uint32_t v){
  return std::to_wstring((v>>28)&15)+L"."+std::to_wstring((v>>24)&15)+L"."+
         std::to_wstring((v>>8)&0xffff)+L"."+std::to_wstring(v&0xff);
