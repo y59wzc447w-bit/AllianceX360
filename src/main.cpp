@@ -172,12 +172,18 @@ public:
   switch(op){
   case 10:{uint32_t bf=(ins>>23)&7;uint32_t lhs=uint32_t(c.gpr[ra]);uint32_t rhs=imm;uint32_t nibble=lhs<rhs?8u:(lhs>rhs?4u:2u);if(c.xer&0x80000000u)nibble|=1u;unsigned sh=28-bf*4;c.cr=(c.cr&~(0xfu<<sh))|(nibble<<sh);break;}
   case 11:{uint32_t bf=(ins>>23)&7;setCrField(c,bf,int32_t(uint32_t(c.gpr[ra])),int32_t(sx16(imm)));break;}
+  case 7:c.gpr[rt]=uint32_t(int32_t(c.gpr[ra])*int32_t(int16_t(imm)));break; // mulli
+  case 8:{uint32_t lhs=uint32_t(c.gpr[ra]),rhs=sx16(imm);uint64_t sub=uint64_t(~lhs)+rhs+1u;c.gpr[rt]=uint32_t(sub);c.xer=(c.xer&~0x20000000u)|((sub>>32)?0x20000000u:0);break;} // subfic, CA
+  case 12:{uint64_t sum=uint64_t(uint32_t(c.gpr[ra]))+sx16(imm);c.gpr[rt]=uint32_t(sum);c.xer=(c.xer&~0x20000000u)|((sum>>32)?0x20000000u:0);break;} // addic
+  case 13:{uint64_t sum=uint64_t(uint32_t(c.gpr[ra]))+sx16(imm);c.gpr[rt]=uint32_t(sum);c.xer=(c.xer&~0x20000000u)|((sum>>32)?0x20000000u:0);uint32_t v=uint32_t(sum),nib=int32_t(v)<0?8u:(v?4u:2u);if(c.xer&0x80000000u)nib|=1u;c.cr=(c.cr&0x0fffffff)|(nib<<28);break;} // addic.
   case 14:c.gpr[rt]=base+sx16(imm);break;
   case 15:c.gpr[rt]=base+(sx16(imm)<<16);break;
   case 24:c.gpr[ra]=uint32_t(c.gpr[rs])|imm;break;
   case 25:c.gpr[ra]=uint32_t(c.gpr[rs])|(imm<<16);break;
   case 26:c.gpr[ra]=uint32_t(c.gpr[rs])^(imm<<16);break;
   case 27:c.gpr[ra]=uint32_t(c.gpr[rs])^imm;break;
+  case 28:{uint32_t v=uint32_t(c.gpr[rs])&imm;c.gpr[ra]=v;uint32_t nib=int32_t(v)<0?8u:(v?4u:2u);if(c.xer&0x80000000u)nib|=1u;c.cr=(c.cr&0x0fffffff)|(nib<<28);break;}
+  case 29:{uint32_t v=uint32_t(c.gpr[rs])&(imm<<16);c.gpr[ra]=v;uint32_t nib=int32_t(v)<0?8u:(v?4u:2u);if(c.xer&0x80000000u)nib|=1u;c.cr=(c.cr&0x0fffffff)|(nib<<28);break;}
   case 20:{unsigned sh=(ins>>11)&31,mb=(ins>>6)&31,me=(ins>>1)&31;uint32_t mask=mask32(mb,me),rot=rotl32(uint32_t(c.gpr[rs]),sh);c.gpr[ra]=(uint32_t(c.gpr[ra])&~mask)|(rot&mask);break;}
   case 21:{unsigned sh=(ins>>11)&31,mb=(ins>>6)&31,me=(ins>>1)&31; c.gpr[ra]=rotl32(uint32_t(c.gpr[rs]),sh)&mask32(mb,me);break;}
   case 23:{unsigned sh=uint32_t(c.gpr[rb])&31,mb=(ins>>6)&31,me=(ins>>1)&31;c.gpr[ra]=rotl32(uint32_t(c.gpr[rs]),sh)&mask32(mb,me);break;}
@@ -195,16 +201,29 @@ public:
   case 52:{float f=float(c.fpr[rt]);uint32_t raw;std::memcpy(&raw,&f,4);if(!store32(m,ea,raw))return{CpuStatus::MemoryFault,ins};break;}
   case 54:{uint64_t raw;std::memcpy(&raw,&c.fpr[rt],8);uint8_t b[8];for(int j=7;j>=0;--j){b[j]=uint8_t(raw);raw>>=8;}if(!m.write(ea,b,8))return{CpuStatus::MemoryFault,ins};break;}
   case 59:case 63:{unsigned xo=(ins>>1)&31;unsigned frt=(ins>>21)&31,fra=(ins>>16)&31,frb=(ins>>11)&31,frc=(ins>>6)&31;double a=c.fpr[fra],b=c.fpr[frb],v=0;switch(xo){case 18:v=a/b;break;case 20:v=a-b;break;case 21:v=a+b;break;case 25:v=a*c.fpr[frc];break;case 12:v=double(float(a));break;default:return{CpuStatus::UnsupportedInstruction,ins};}if(op==59)v=double(float(v));c.fpr[frt]=v;if(ins&1){uint32_t nib=(std::isnan(v)?1u:(v<0?8u:(v>0?4u:2u)));c.cr=(c.cr&0x0fffffff)|(nib<<28);}break;}
-  case 31:{uint32_t xo=(ins>>1)&1023;switch(xo){
-   case 266:c.gpr[rt]=uint32_t(c.gpr[ra])+uint32_t(c.gpr[rb]);break; // add
-   case 40:c.gpr[rt]=uint32_t(c.gpr[rb])-uint32_t(c.gpr[ra]);break; // subf
-   case 444:c.gpr[ra]=uint32_t(c.gpr[rt])|uint32_t(c.gpr[rb]);break; // or
-   case 28:c.gpr[ra]=uint32_t(c.gpr[rt])&uint32_t(c.gpr[rb]);break; // and
-   case 316:c.gpr[ra]=uint32_t(c.gpr[rt])^uint32_t(c.gpr[rb]);break; // xor
-   case 24:c.gpr[ra]=uint32_t(c.gpr[rt])<<(c.gpr[rb]&31);break; // slw
-   case 536:c.gpr[ra]=uint32_t(c.gpr[rt])>>(c.gpr[rb]&31);break; // srw
-   case 19:target=uint32_t(c.lr)&~3u;if(ins&1)c.lr=next;break; // bclr
-   case 528:target=uint32_t(c.ctr)&~3u;if(ins&1)c.lr=next;break; // bcctr (BO validity is caller/test responsibility)
+  case 31:{uint32_t xo=(ins>>1)&1023;bool rc=(ins&1)!=0;auto record=[&](uint32_t v){uint32_t nib=int32_t(v)<0?8u:(v?4u:2u);if(c.xer&0x80000000u)nib|=1u;c.cr=(c.cr&0x0fffffff)|(nib<<28);};switch(xo){
+   case 0:case 32:{uint32_t bf=(ins>>23)&7,l=uint32_t(c.gpr[ra]),r=uint32_t(c.gpr[rb]);bool uns=(xo==32);uint32_t nib=uns?(l<r?8u:(l>r?4u:2u)):(int32_t(l)<int32_t(r)?8u:(int32_t(l)>int32_t(r)?4u:2u));if(c.xer&0x80000000u)nib|=1u;unsigned sh=28-bf*4;c.cr=(c.cr&~(0xfu<<sh))|(nib<<sh);break;}
+   case 8:{uint32_t a=uint32_t(c.gpr[ra]),b=uint32_t(c.gpr[rb]);uint64_t sub=uint64_t(~a)+b+1u;c.gpr[rt]=uint32_t(sub);c.xer=(c.xer&~0x20000000u)|((sub>>32)?0x20000000u:0);if(rc)record(uint32_t(sub));break;}
+   case 10:{uint64_t sum=uint64_t(uint32_t(c.gpr[ra]))+uint32_t(c.gpr[rb]);c.gpr[rt]=uint32_t(sum);c.xer=(c.xer&~0x20000000u)|((sum>>32)?0x20000000u:0);if(rc)record(uint32_t(sum));break;}
+   case 138:{uint64_t sum=uint64_t(uint32_t(c.gpr[ra]))+uint32_t(c.gpr[rb])+((c.xer>>29)&1u);c.gpr[rt]=uint32_t(sum);c.xer=(c.xer&~0x20000000u)|((sum>>32)?0x20000000u:0);if(rc)record(uint32_t(sum));break;}
+   case 136:{uint64_t sub=uint64_t(~uint32_t(c.gpr[ra]))+uint32_t(c.gpr[rb])+((c.xer>>29)&1u);c.gpr[rt]=uint32_t(sub);c.xer=(c.xer&~0x20000000u)|((sub>>32)?0x20000000u:0);if(rc)record(uint32_t(sub));break;}
+   case 235:{uint32_t v=uint32_t(int32_t(c.gpr[ra])*int32_t(c.gpr[rb]));c.gpr[rt]=v;if(rc)record(v);break;}
+   case 491:{int32_t a=int32_t(c.gpr[ra]),b=int32_t(c.gpr[rb]);uint32_t v=(b==0||(a==INT32_MIN&&b==-1))?0:uint32_t(a/b);c.gpr[rt]=v;if(rc)record(v);break;}
+   case 459:{uint32_t a=uint32_t(c.gpr[ra]),b=uint32_t(c.gpr[rb]);uint32_t v=b?a/b:0;c.gpr[rt]=v;if(rc)record(v);break;}
+   case 26:{uint32_t v=uint32_t(c.gpr[rt]);c.gpr[ra]=v?uint32_t(std::countl_zero(v)):32u;if(rc)record(uint32_t(c.gpr[ra]));break;}
+   case 124:c.gpr[ra]=~(uint32_t(c.gpr[rt])|uint32_t(c.gpr[rb]));if(rc)record(uint32_t(c.gpr[ra]));break;
+   case 284:c.gpr[ra]=~(uint32_t(c.gpr[rt])^uint32_t(c.gpr[rb]));if(rc)record(uint32_t(c.gpr[ra]));break;
+   case 476:c.gpr[ra]=~(uint32_t(c.gpr[rt])&uint32_t(c.gpr[rb]));if(rc)record(uint32_t(c.gpr[ra]));break;
+   case 266:c.gpr[rt]=uint32_t(c.gpr[ra])+uint32_t(c.gpr[rb]);if(rc)record(uint32_t(c.gpr[rt]));break;
+   case 40:c.gpr[rt]=uint32_t(c.gpr[rb])-uint32_t(c.gpr[ra]);if(rc)record(uint32_t(c.gpr[rt]));break;
+   case 444:c.gpr[ra]=uint32_t(c.gpr[rt])|uint32_t(c.gpr[rb]);if(rc)record(uint32_t(c.gpr[ra]));break;
+   case 28:c.gpr[ra]=uint32_t(c.gpr[rt])&uint32_t(c.gpr[rb]);if(rc)record(uint32_t(c.gpr[ra]));break;
+   case 316:c.gpr[ra]=uint32_t(c.gpr[rt])^uint32_t(c.gpr[rb]);if(rc)record(uint32_t(c.gpr[ra]));break;
+   case 24:c.gpr[ra]=uint32_t(c.gpr[rt])<<(c.gpr[rb]&31);if(rc)record(uint32_t(c.gpr[ra]));break;
+   case 536:c.gpr[ra]=uint32_t(c.gpr[rt])>>(c.gpr[rb]&31);if(rc)record(uint32_t(c.gpr[ra]));break;
+   case 792:{int32_t v=int32_t(c.gpr[rt]);unsigned sh=uint32_t(c.gpr[rb])&31;uint32_t out=uint32_t(v>>sh);c.gpr[ra]=out;if(rc)record(out);break;}
+   case 19:target=uint32_t(c.lr)&~3u;if(ins&1)c.lr=next;break;
+   case 528:target=uint32_t(c.ctr)&~3u;if(ins&1)c.lr=next;break;
    default:return{CpuStatus::UnsupportedInstruction,ins};}break;}
   default:return{CpuStatus::UnsupportedInstruction,ins};
   }
