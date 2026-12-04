@@ -909,7 +909,7 @@ static void AppendXexImportReport(const std::filesystem::path&path,std::wstring&
  }
  report+=L"Total imports: "+std::to_wstring(total)+L" | named: "+std::to_wstring(known)+
          L" | unknown: "+std::to_wstring(unknown)+L" | callable: "+std::to_wstring(callable)+L"\n";
- report+=L"Ordinal names are sourced from pinned BSD-3-Clause research tables; see THIRD_PARTY_NOTICES.md. Known names are not callable services.";
+ report+=L"Reference tables are not keyed to this XEX's exact kernel/XAM build; verify library versions before linking. Names are sourced from pinned BSD-3-Clause research tables (see THIRD_PARTY_NOTICES.md). Known names are not callable services.";
 }
 static void ExportXexPe(const std::filesystem::path& source){
  alliance::runtime::XexLoader loader;auto result=loader.extractBaseImage(source);
