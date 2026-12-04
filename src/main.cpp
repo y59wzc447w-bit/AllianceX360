@@ -176,7 +176,55 @@ public:
 };
 }
 
-enum { ID_MODE_BLADES=101, ID_MODE_NXE=102, ID_MODE_METRO=103, ID_ADD=104, ID_LAUNCH=105, ID_LIST=106, ID_REMOVE=107, ID_RUNTIME=108 };
+
+// Incremental VMX128 register-bank and helper layer. This is data-path groundwork,
+// not a claim of full instruction decoding or Xbox VMX128 compatibility.
+namespace alliance::runtime {
+struct Vec128 { uint64_t hi=0,lo=0; };
+class Vmx128State {
+ std::array<Vec128,128> vr{};
+ static Vec128 bitXor(Vec128 a,Vec128 b){return{a.hi^b.hi,a.lo^b.lo};}
+ static Vec128 bitAnd(Vec128 a,Vec128 b){return{a.hi&b.hi,a.lo&b.lo};}
+ static Vec128 addU8(Vec128 a,Vec128 b){
+  Vec128 r{};uint8_t aa[16],bb[16],rr[16];
+  std::memcpy(aa,&a,16);std::memcpy(bb,&b,16);
+  for(unsigned i=0;i<16;++i)rr[i]=uint8_t(aa[i]+bb[i]);
+  std::memcpy(&r,rr,16);return r;
+ }
+public:
+ const Vec128& read(unsigned i)const{return vr[i&127];}
+ void write(unsigned i,Vec128 v){vr[i&127]=v;}
+ void vxor(unsigned d,unsigned a,unsigned b){write(d,bitXor(read(a),read(b)));}
+ void vand(unsigned d,unsigned a,unsigned b){write(d,bitAnd(read(a),read(b)));}
+ void vaddubm(unsigned d,unsigned a,unsigned b){write(d,addU8(read(a),read(b)));}
+};
+}
+namespace alliance::gpu {
+struct Texture {uint32_t width=0,height=0;std::vector<uint32_t> rgba;};
+class TextureUnit {
+ std::vector<Texture> textures;
+public:
+ int create(uint32_t w,uint32_t h,const uint32_t*src,size_t count){
+  if(!w||!h||uint64_t(w)*h>16*1024*1024||count<size_t(w)*h||!src)return -1;
+  try{Texture t;t.width=w;t.height=h;t.rgba.assign(src,src+size_t(w)*h);textures.push_back(std::move(t));}
+  catch(...){return -1;}return int(textures.size()-1);
+ }
+ const Texture* get(size_t id)const{return id<textures.size()?&textures[id]:nullptr;}
+ static uint32_t blendSrcOver(uint32_t src,uint32_t dst){
+  uint32_t a=src>>24,ia=255-a;uint32_t r=((src>>16&255)*a+(dst>>16&255)*ia+127)/255;
+  uint32_t g=((src>>8&255)*a+(dst>>8&255)*ia+127)/255;
+  uint32_t b=((src&255)*a+(dst&255)*ia+127)/255;
+  uint32_t da=dst>>24,oa=a+(da*ia+127)/255;return(oa<<24)|(r<<16)|(g<<8)|b;
+ }
+ static uint32_t sampleNearest(const Texture&t,float u,float v){
+  if(!t.width||!t.height||t.rgba.empty())return 0;
+  u=std::max(0.0f,std::min(1.0f,u));v=std::max(0.0f,std::min(1.0f,v));
+  uint32_t x=std::min(t.width-1,uint32_t(u*(t.width-1))),y=std::min(t.height-1,uint32_t(v*(t.height-1)));
+  return t.rgba[size_t(y)*t.width+x];
+ }
+};
+}
+\nenum { ID_MODE_BLADES=101, ID_MODE_NXE=102, ID_MODE_METRO=103, ID_ADD=104, ID_LAUNCH=105, ID_LIST=106, ID_REMOVE=107, ID_RUNTIME=108 };
 static HWND gList=nullptr,gStatus=nullptr;
 static std::wstring gMode=L"Metro";
 static std::vector<std::wstring> gItems;
