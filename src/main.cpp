@@ -1401,7 +1401,14 @@ case WM_KEYDOWN:{
   if(count>0){int current=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(current<0)current=0;else current=(current+(w==VK_DOWN?1:count-1))%count;SendMessageW(gList,LB_SETCURSEL,current,0);SetFocus(gList);UpdateSelectionInfo();InvalidateRect(gList,nullptr,FALSE);}
   return 0;
  }
- if(w==VK_RETURN){Launch();return 0;}
+ if(w==VK_RETURN){
+  if(gCarouselIndex==0){SetFocus(gList);SetStatus(L"GAMES selected. Choose a local title below.");}
+  else if(gCarouselIndex==1)SetStatus(L"SOCIAL selected. Xbox profile and network services are not implemented yet.");
+  else if(gCarouselIndex==2)SetStatus(L"MUSIC selected. Media playback is not implemented yet.");
+  else if(gCarouselIndex==3)SetStatus(L"VIDEO selected. Media playback is not implemented yet.");
+  else SetStatus(L"SYSTEM selected. Dashboard settings are coming next.");
+  return 0;
+ }
  if(w==VK_DELETE){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){gItems.erase(gItems.begin()+n);Refresh();Save();UpdateSelectionInfo();SetStatus(L"Removed from library.");}return 0;}
  if(w==VK_F1){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok){AppendXexMetadataReport(gItems[n],report);AppendXexImportReport(gItems[n],report);}MessageBoxW(h,report.c_str(),ok?L"XEX2 advanced analysis":L"XEX validation failed",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}
  if(w==VK_F2){size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}
@@ -1436,7 +1443,7 @@ case WM_PAINT:{
   POINT pts[4]={{left+10,top},{left+size,top+8},{left+size-10,top+size},{left,top+size-8}};
   HBRUSH tile=CreateSolidBrush(face);HPEN edge=CreatePen(PS_SOLID,i==gCarouselIndex?4:2,i==gCarouselIndex?RGB(239,255,207):RGB(45,112,48));
   oldPen=SelectObject(dc,edge);HGDIOBJ oldBrush=SelectObject(dc,tile);Polygon(dc,pts,4);SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(tile);DeleteObject(edge);
-  wchar_t icon[4]{};StringCchCopyW(icon,4,gCarouselIcons[i]);
+  const wchar_t* icon=gCarouselIcons[i];
   HFONT iconFont=CreateFontW(size/2,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
   oldPen=SelectObject(dc,GetStockObject(NULL_PEN));oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
   SetTextColor(dc,RGB(250,255,240));SelectObject(dc,iconFont);RECT ir{left,top+size/7,left+size,top+size*3/4};DrawTextW(dc,icon,-1,&ir,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
