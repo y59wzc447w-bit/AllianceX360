@@ -22,7 +22,9 @@ This note records metadata parsed directly from the user-supplied `dash(2).xex` 
 
 The execution-info optional header is at `0x1BCC`; its title ID field is `0xFFFE07D1`. The file-format-info optional header is at `0x1A60`; its encryption and compression fields are 16-bit big-endian values.
 
-The XEX2 file-format metadata identifies encryption type 1 and compression type 2 (Normal/LZX). Its Normal-compression fields are now parsed by AllianceX360: LZX window size `0x00100000` (1 MiB), first compressed block size `0x0000F800` (63,488 bytes), and first-block SHA-1 `3aa6e91e9239bbd353b42364a83b7be1c5c43f6a`. The parser validates the window size (power of two, 32 KiB–2 MiB), nonzero first-block size, and file bounds. The current extractor still supports only unencrypted images and no-compression/basic-compression layouts, so it cannot extract this image yet. The public XEX2 format reference documents the encrypted/compressed PE wrapper and optional-header layout: https://reverseengineering.wiki/index.php/Format:XEX2_(Xbox_360_executable).
+The XEX2 file-format metadata identifies encryption type 1 and compression type 2 (Normal/LZX). Its Normal-compression fields are now parsed by AllianceX360: LZX window size `0x00100000` (1 MiB), first compressed block size `0x0000F800` (63,488 bytes), and first-block SHA-1 `3aa6e91e9239bbd353b42364a83b7be1c5c43f6a`. The parser validates the window size (power of two, 32 KiB–2 MiB), nonzero first-block size, and file bounds. The current extractor still supports only unencrypted images and no-compression/basic-compression layouts, so it cannot extract this image yet.
+
+The security-header parser now reads every 24-byte page descriptor instead of validating only the table's outer bounds. Each record is decoded as a big-endian information word (`page_count` in the upper 28 bits and section type in the lower 4 bits) followed by its 20-byte SHA-1 value. The parser preserves unknown section types and stored hashes, totals the described pages, derives the page size from the image flags (4 KiB when `0x10000000` is set, otherwise 64 KiB), and rejects zero-length descriptors or a descriptor page total inconsistent with the image size. This is structural parsing only: the SHA-1 chain is not yet verified against a decrypted/decompressed PE image. The public XEX2 format reference documents the encrypted/compressed PE wrapper and optional-header layout: https://reverseengineering.wiki/index.php/Format:XEX2_(Xbox_360_executable).
 
 ## Import-library directory
 
@@ -72,6 +74,10 @@ The static-library directory begins at `0x1AB8`, has size `0x104`, and contains 
 - `XHV`
 
 The parser recognizes the original PE name through optional-header key `0x000183FF` and the static-library directory through `0x000200FF`. For this image, the original PE name is `dash.exe`. The neighboring key `0x00018002` is checksum/timestamp metadata and is not a directory pointer. and reads its 16-byte records with bounds checks. These names identify linked subsystem/library families; they are not proof that corresponding runtime services are implemented.
+
+## Security page descriptor parsing
+
+The security-header parser reads the descriptor array at `security_info_offset + 0x184`. A descriptor stores `(page_count << 4) | section_type` in its first big-endian word and a 20-byte SHA-1 value after it. Section types 1, 2, and 3 identify code, data, and read-only data; unknown four-bit values are retained rather than rejected. The image flags select 4 KiB pages when bit `0x10000000` is set, otherwise 64 KiB pages. The parser validates descriptor bounds, nonzero page counts, and aggregate page coverage. It does not yet authenticate the descriptor hash chain; that requires the decrypted and decompressed image.
 
 ## AES primitive groundwork
 
