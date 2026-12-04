@@ -1298,8 +1298,24 @@ public:
  BootResult boot(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,
                  const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16)const{
   const auto inspected=loader_.inspect(path);
-  if(inspected.status!=XexLoadStatus::UnsupportedLayout||!inspected.metadata.hasEntryPoint)
-   return{BootStatus::InvalidXex};
+  // Inspect() uses UnsupportedLayout as its current "metadata parsed" sentinel;
+  // every other status is a concrete parser/format failure and must survive to UI.
+  if(inspected.status!=XexLoadStatus::UnsupportedLayout||!inspected.metadata.hasEntryPoint){
+   switch(inspected.status){
+    case XexLoadStatus::IoError:return{BootStatus::ExtractionIoError};
+    case XexLoadStatus::UnsupportedEncryption:return{BootStatus::UnsupportedEncryption};
+    case XexLoadStatus::UnsupportedCompression:return{BootStatus::UnsupportedCompression};
+    case XexLoadStatus::MissingEntryPoint:return{BootStatus::InvalidXex};
+    case XexLoadStatus::Ok:
+    case XexLoadStatus::TooSmall:
+    case XexLoadStatus::BadMagic:
+    case XexLoadStatus::HeaderBounds:
+    case XexLoadStatus::SecurityBounds:
+    case XexLoadStatus::OptionalHeaderBounds:return{BootStatus::InvalidXex};
+    case XexLoadStatus::UnsupportedLayout:break;
+   }
+   if(!inspected.metadata.hasEntryPoint)return{BootStatus::InvalidXex};
+  }
   const auto extracted=loader_.extractBaseImage(path);
   if(extracted.status!=XexExtractStatus::Success){
    // Preserve the extractor's concrete diagnosis all the way to the UI.
