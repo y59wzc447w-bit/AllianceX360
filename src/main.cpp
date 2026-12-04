@@ -128,7 +128,7 @@ public:
   try{threads_.push_back(t);}catch(...){return 0;}return t.id;
  }
  bool suspend(uint32_t id){auto*t=find(id);if(!t||t->state==ThreadState::Terminated||t->state==ThreadState::Suspended)return false;t->suspendedFrom=t->state;t->state=ThreadState::Suspended;if(currentId_==id)currentId_=0;return true;}
- bool resume(uint32_t id){auto*t=find(id);if(!t||t->state!=ThreadState::Suspended)return false;t->state=t->suspendedFrom;t->suspendedFrom=ThreadState::Ready;return true;}
+ bool resume(uint32_t id){auto*t=find(id);if(!t||t->state!=ThreadState::Suspended)return false;t->state=(t->suspendedFrom==ThreadState::Running)?ThreadState::Ready:t->suspendedFrom;t->suspendedFrom=ThreadState::Ready;return true;}
  bool terminate(uint32_t id){auto*t=find(id);if(!t||t->state==ThreadState::Terminated)return false;t->state=ThreadState::Terminated;t->waitHandle=0;t->waitTicks=0;for(auto&o:objects_)if(o.type==ObjectType::Mutex&&o.owner==id){o.owner=0;if(auto*next=oldestWaiter(o.handle)){o.owner=next->id;wake(*next);}}if(currentId_==id)currentId_=0;return true;}
  Thread* schedule(){
   uint32_t previous=currentId_;if(auto*cur=find(currentId_);cur&&cur->state==ThreadState::Running)cur->state=ThreadState::Ready;
