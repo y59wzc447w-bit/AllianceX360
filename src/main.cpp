@@ -1351,7 +1351,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM w,LPARAM l){switch(msg){
 case WM_CREATE:
  gFont=CreateFontW(17,0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  gTitle=CreateFontW(27,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
- gPanelBrush=CreateSolidBrush(RGB(20,34,25));gEditBrush=CreateSolidBrush(RGB(24,38,31));SetTimer(h,2,50,null);
+ gPanelBrush=CreateSolidBrush(RGB(20,34,25));gEditBrush=CreateSolidBrush(RGB(24,38,31));SetTimer(h,2,50,nullptr);
  {HWND b=CreateWindowW(L"BUTTON",L"XEX INSPECT",WS_CHILD|WS_VISIBLE,514,82,160,42,h,(HMENU)ID_RUNTIME,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Blades",WS_CHILD|WS_VISIBLE,24,82,150,42,h,(HMENU)ID_MODE_BLADES,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"NXE",WS_CHILD|WS_VISIBLE,184,82,150,42,h,(HMENU)ID_MODE_NXE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Metro",WS_CHILD|WS_VISIBLE,344,82,150,42,h,(HMENU)ID_MODE_METRO,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
  gList=CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,24,145,650,300,h,(HMENU)ID_LIST,nullptr,nullptr);SendMessageW(gList,LB_SETITEMHEIGHT,0,42);
  {HWND b=CreateWindowW(L"BUTTON",L"+ ADD EXE / XEX",WS_CHILD|WS_VISIBLE,24,460,180,42,h,(HMENU)ID_ADD,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"▶ START GAME",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,214,460,180,42,h,(HMENU)ID_LAUNCH,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"REMOVE",WS_CHILD|WS_VISIBLE,404,460,150,42,h,(HMENU)ID_REMOVE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"EXTRACT PE",WS_CHILD|WS_VISIBLE,564,460,140,42,h,(HMENU)ID_RUNTIME_EXTRACT,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
@@ -1478,7 +1478,7 @@ case WM_PAINT:{
  RoundRect(dc,18,370,std::max(140,width-18),std::max(550,height-178),12,12);
  SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(panel);DeleteObject(border);
  SetTextColor(dc,RGB(170,215,177));const wchar_t*library=L"MY GAMES  /  LOCAL LIBRARY";TextOutW(dc,25,351,library,(int)wcslen(library));
- SetTextColor(dc,RGB(126,168,132));const wchar_t*footer=L"A  SELECT     B  BACK     START  OPTIONS";SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);TextOutW(dc,std::max(24,width-extent.cx-24),height-29,footer,(int)wcslen(footer));
+ SetTextColor(dc,RGB(126,168,132));const wchar_t*footer=L"A  SELECT     B  BACK     START  OPTIONS";SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);TextOutW(dc,std::max<int>(24,static_cast<int>(width)-extent.cx-24),height-29,footer,(int)wcslen(footer));
  EndPaint(h,&ps);return 0;
 }
 case WM_DESTROY:KillTimer(h,1);KillTimer(h,2);Save();if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);if(gPanelBrush)DeleteObject(gPanelBrush);if(gEditBrush)DeleteObject(gEditBrush);PostQuitMessage(0);return 0;
