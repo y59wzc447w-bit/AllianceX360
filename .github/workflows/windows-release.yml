@@ -27,8 +27,8 @@ jobs:
         run: cmake -S . -B build -DBUILD_TESTING=ON
       - name: Build scheduler tests
         run: cmake --build build --target AllianceX360SchedulerTests --parallel
-      - name: Run scheduler tests
-        run: ctest --test-dir build --output-on-failure -R AllianceX360.Scheduler
+      - name: Run portable regression tests
+        run: ctest --test-dir build --output-on-failure -R "AllianceX360.(Scheduler|XexSecurity)"
   build:
     name: Build Windows x64
     runs-on: windows-latest
