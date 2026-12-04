@@ -1,4 +1,4 @@
-#include "../src/xex_security.hpp"
+#include "../src/xex_normal.hpp"
 #include <array>
 #include <cstdint>
 #include <iostream>
@@ -159,6 +159,29 @@ int main() {
       verifiedBlockBytes != blockStream.size()) {
     std::cerr << "XEX Normal block-chain acceptance failed\n";
     return 11;
+  }
+
+  // Extraction strips each block header and 16-bit chunk length while
+  // preserving the LZX payload byte-for-byte across block boundaries.
+  std::vector<uint8_t> lzxStream;
+  const std::vector<uint8_t> expectedLzx = {
+      0x30, 0x31, 0x32, 0x70, 0x71, 0x72};
+  if (!alliance::runtime::ExtractXexNormalLzxStream(
+          blockStream, static_cast<uint32_t>(firstBlock.size()),
+          firstBlockHash, lzxStream) ||
+      lzxStream != expectedLzx) {
+    std::cerr << "XEX Normal LZX stream extraction failed\\n";
+    return 14;
+  }
+
+  // The caller-supplied output cap is enforced and failures leave no partial
+  // stream behind.
+  if (alliance::runtime::ExtractXexNormalLzxStream(
+          blockStream, static_cast<uint32_t>(firstBlock.size()),
+          firstBlockHash, lzxStream, expectedLzx.size() - 1) ||
+      !lzxStream.empty()) {
+    std::cerr << "XEX Normal extraction output-limit test failed\\n";
+    return 15;
   }
 
   // The verifier reports the authenticated prefix, leaving any trailing
