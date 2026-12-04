@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <array>
 #include <deque>
+#include <cmath>
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
@@ -131,6 +132,7 @@ public:
   case 36:if(!store32(m,ea,uint32_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
   case 38:if(!store8(m,ea,uint8_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
   case 44:if(!store16(m,ea,uint16_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
+  case 59:case 63:{unsigned xo=(ins>>1)&31;unsigned frt=(ins>>21)&31,fra=(ins>>16)&31,frb=(ins>>11)&31,frc=(ins>>6)&31;double a=c.fpr[fra],b=c.fpr[frb],v=0;switch(xo){case 18:v=a/b;break;case 20:v=a-b;break;case 21:v=a+b;break;case 25:v=a*c.fpr[frc];break;case 12:v=double(float(a));break;default:return{CpuStatus::UnsupportedInstruction,ins};}if(op==59)v=double(float(v));c.fpr[frt]=v;if(ins&1){uint32_t nib=(std::isnan(v)?1u:(v<0?8u:(v>0?4u:2u)));c.cr=(c.cr&0x0fffffff)|(nib<<28);}break;}
   case 31:{uint32_t xo=(ins>>1)&1023;switch(xo){
    case 266:c.gpr[rt]=uint32_t(c.gpr[ra])+uint32_t(c.gpr[rb]);break; // add
    case 40:c.gpr[rt]=uint32_t(c.gpr[rb])-uint32_t(c.gpr[ra]);break; // subf
@@ -159,11 +161,11 @@ class SoftwareDevice{
 public:
  SoftwareDevice(uint32_t w,uint32_t h):width_(w),height_(h){if(w&&h&&uint64_t(w)*h<=16*1024*1024)pixels_.assign(size_t(w)*h,0xff000000);else width_=height_=0;}
  bool submit(Command cmd){if(queue_.size()>=65536||!width_||!height_)return false;try{queue_.push_back(cmd);}catch(...){return false;}return true;}
- size_t execute(size_t budget=4096){size_t done=0;while(done<budget&&!queue_.empty()){Command q=queue_.front();queue_.pop_front();++done;switch(q.op){
+ bool submitTriangle(int x0,int y0,int x1,int y1,int x2,int y2,uint32_t color){Command q{Opcode::Triangle,uint32_t(x0),uint32_t(y0),uint32_t(x1),uint32_t(y1),uint32_t(x2),uint32_t(y2),color};return submit(q);}\n size_t execute(size_t budget=4096){size_t done=0;while(done<budget&&!queue_.empty()){Command q=queue_.front();queue_.pop_front();++done;switch(q.op){
   case Opcode::SetColor:color_=q.a;break;
   case Opcode::Clear:std::fill(pixels_.begin(),pixels_.end(),q.a);break;
   case Opcode::FillRect:{uint64_t x0=q.a,y0=q.b,x1=std::min<uint64_t>(width_,x0+q.c),y1=std::min<uint64_t>(height_,y0+q.d);x0=std::min<uint64_t>(x0,width_);y0=std::min<uint64_t>(y0,height_);for(uint64_t y=y0;y<y1;++y)std::fill(pixels_.begin()+y*width_+x0,pixels_.begin()+y*width_+x1,color_);break;}
-  case Opcode::Present:++frames_;break;
+  case Opcode::Triangle:{int x0=int(q.a),y0=int(q.b),x1=int(q.c),y1=int(q.d),x2=int(q.e),y2=int(q.f);int minX=std::max(0,std::min({x0,x1,x2})),maxX=std::min(int(width_)-1,std::max({x0,x1,x2}));int minY=std::max(0,std::min({y0,y1,y2})),maxY=std::min(int(height_)-1,std::max({y0,y1,y2}));auto edge=[](int ax,int ay,int bx,int by,int px,int py)->int64_t{return int64_t(px-ax)*(by-ay)-int64_t(py-ay)*(bx-ax);};int64_t area=edge(x0,y0,x1,y1,x2,y2);if(area)for(int y=minY;y<=maxY;++y)for(int x=minX;x<=maxX;++x){int64_t w0=edge(x1,y1,x2,y2,x,y),w1=edge(x2,y2,x0,y0,x,y),w2=edge(x0,y0,x1,y1,x,y);if((area>0&&w0>=0&&w1>=0&&w2>=0)||(area<0&&w0<=0&&w1<=0&&w2<=0))pixels_[size_t(y)*width_+x]=q.g;}break;}\n  case Opcode::Present:++frames_;break;
  }}return done;}
  const uint32_t* framebuffer()const{return pixels_.data();}uint32_t width()const{return width_;}uint32_t height()const{return height_;}uint64_t presentedFrames()const{return frames_;}size_t pending()const{return queue_.size();}
 };
