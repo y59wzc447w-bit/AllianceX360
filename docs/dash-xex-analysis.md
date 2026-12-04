@@ -52,7 +52,7 @@ The descriptor entries contain guest virtual addresses. They are not ordinal val
 
 ## Static-library directory
 
-The static-library directory begins at `0x1AB8`, has size `0x104`, and contains 16 fixed-width records:
+The static-library directory begins at `0x1AA0`, has size `0x104`, and contains 16 fixed-width records:
 
 - `XAPILIB`
 - `LIBCMT`
@@ -71,7 +71,7 @@ The static-library directory begins at `0x1AB8`, has size `0x104`, and contains 
 - `XGRAPHC`
 - `XHV`
 
-These names identify linked subsystem/library families; they are not proof that corresponding runtime services are implemented.
+The parser now recognizes the static-library directory using optional-header key `0x00018002` (the previous key check was incorrect) and reads its 16-byte records with bounds checks. These names identify linked subsystem/library families; they are not proof that corresponding runtime services are implemented.
 
 ## AES primitive groundwork
 
