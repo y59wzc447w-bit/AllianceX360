@@ -58,6 +58,10 @@ if(BUILD_TESTING)
   target_compile_features(AllianceX360Sha1Tests PRIVATE cxx_std_20)
   add_test(NAME AllianceX360.SHA1 COMMAND AllianceX360Sha1Tests)
 
+  add_executable(AllianceX360DashboardTests tests/dashboard_guest_tests.cpp)
+  target_compile_features(AllianceX360DashboardTests PRIVATE cxx_std_20)
+  add_test(NAME AllianceX360.DashboardGuest COMMAND AllianceX360DashboardTests)
+
   if(WIN32)
     add_executable(AllianceX360CryptoTests tests/xex_crypto_vectors.cpp)
     target_compile_features(AllianceX360CryptoTests PRIVATE cxx_std_20)
