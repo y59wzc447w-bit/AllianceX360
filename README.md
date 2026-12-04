@@ -1,31 +1,36 @@
 # AllianceX360
 
-**AllianceX360** is an experimental Windows front-end and customization project built around the open-source Xenia Xbox 360 emulator.
+**AllianceX360** is an independent experimental Xbox 360 emulator/runtime and dashboard project for Windows x64.
 
-> This repository is currently a starter scaffold. It does not yet emulate Xbox 360 hardware or launch games.
+The project is being developed incrementally: XEX2 metadata inspection, import-library parsing, guest address-space primitives, a partial PowerPC interpreter, kernel scheduling primitives, and a Win32 dashboard shell are present. This is not yet a compatible Xbox 360 emulator and it cannot currently boot retail Dashboard or commercial games.
 
-## Project goals
+## Current development areas
 
-- A branded Windows launcher and library UI
-- Integration with a properly licensed Xenia source tree
-- Controller and graphics configuration
-- Windows x64 CI builds and tagged release artifacts
+- XEX2 header, security metadata, import-library directory, and static-library inspection
+- Limited PE extraction for supported unencrypted XEX layouts
+- Guest virtual address space, bounded guest heap, and PE mapping groundwork
+- Partial PowerPC interpreter and execution loop
+- Kernel/XAM export ordinal metadata and a small set of explicit kernel handlers
+- Win32 dashboard library UI and XEX inspection tools
+- Windows x64 CI builds
 
-## Build the scaffold
+## Known XEX limitations
 
-Requirements: CMake 3.25+, Visual Studio 2022 (Desktop development with C++).
+The current extractor supports only unencrypted XEX2 images with no compression or Basic zero-fill compression. Retail encrypted images and Normal/LZX compression are not yet supported. PE relocation handling, broad Kernel/XAM compatibility, XUI, authentic Xenos graphics, audio, and full dashboard execution remain incomplete.
+
+A static analysis of the user-supplied Dashboard XEX is documented in [docs/dash-xex-analysis.md](docs/dash-xex-analysis.md). The executable payload itself is not included in this repository.
+
+## Build
+
+Requirements: CMake 3.25+ and Visual Studio 2022 with the Desktop development with C++ workload.
 
 ```powershell
 cmake -S . -B build -A x64
 cmake --build build --config Release
 ```
 
-## Upstream and licensing
+## Independence and licensing
 
-Xenia is developed by the Xenia Project: https://github.com/xenia-project/xenia
+AllianceX360 does not link, bundle, or invoke the Xenia runtime. Third-party metadata and code must retain their applicable provenance and license notices; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Use only console firmware, system files, and game files you are legally entitled to use.
 
-AllianceX360 is an independent project and is not affiliated with Microsoft or the Xenia Project. Preserve upstream copyright notices and comply with the applicable licenses when integrating or distributing upstream code. Use only game files and firmware/content you are legally entitled to use.
-
-## Status
-
-Early scaffold — launcher shell and build automation are the next milestones.
+AllianceX360 is not affiliated with or endorsed by Microsoft.
