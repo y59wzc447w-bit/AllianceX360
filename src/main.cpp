@@ -678,8 +678,7 @@ public:
 // or host DLL addresses are substituted for console services.
 namespace alliance::runtime {
 struct XexImport {
- uint32_t encodedValue=0;
- uint16_t ordinal=0;
+ uint32_t recordAddress=0; // Guest virtual address of the import descriptor.
 };
 struct XexImportLibrary {
  std::string name;
@@ -754,7 +753,9 @@ public:
    for(uint16_t j=0;j<imports;++j){
     uint8_t raw[4];uint64_t at=uint64_t(importOffset)+libraryCursor+0x28ull+uint64_t(j)*4;
     if(!readAt(f,at,raw,4,fileSize))return{ImportParseStatus::MalformedLibrary,{}};
-    uint32_t encoded=be32(raw);library.imports.push_back({encoded,uint16_t(encoded&0xffffu)});
+    uint32_t recordAddress=be32(raw);
+    if(!recordAddress)return{ImportParseStatus::MalformedLibrary,{}};
+    library.imports.push_back({recordAddress});
    }
    result.libraries.push_back(std::move(library));libraryCursor+=libSize;
   }
@@ -791,59 +792,96 @@ public:
  }
 };
 
-// Guest import thunks are guest PPC trap stubs, never host function pointers.
-// This creates a safe thunk arena and dispatch registry; it does not yet patch
-// XEX call-site/import-address slots because their exact relocation encoding
-// must be validated independently. Only explicitly registered native handlers run.
-enum class ImportLinkStatus:uint8_t{Linked,NoImports,TooManyImports,AddressSpaceExhausted,MemoryError};
+// XEX import-table entries are guest virtual addresses of import descriptors.
+// Descriptor type 0 starts an import; type 1 supplies its PPC thunk address.
+// Only validated function-thunk addresses are patched and dispatched.
+enum class ImportResolveStatus:uint8_t{Success,NoImportTable,AddressNotMapped,MalformedRecord,LimitExceeded};
+struct XexResolvedImport {uint16_t ordinal=0;uint32_t valueAddress=0,thunkAddress=0;bool isFunction=false;};
+struct XexResolvedLibrary {std::string name;std::vector<XexResolvedImport> imports;};
+struct ImportResolveResult {ImportResolveStatus status=ImportResolveStatus::NoImportTable;std::vector<XexResolvedLibrary> libraries;};
+class XexImportResolver {
+ static uint32_t be32(const uint8_t*p){return(uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
+public:
+ ImportResolveResult resolve(const ImportParseResult&parsed,const AddressSpace&memory)const{
+  if(parsed.status==ImportParseStatus::NoImportTable)return{ImportResolveStatus::NoImportTable,{}};
+  if(parsed.status!=ImportParseStatus::Success)return{ImportResolveStatus::MalformedRecord,{}};
+  ImportResolveResult result;result.status=ImportResolveStatus::Success;
+  try{
+   result.libraries.reserve(parsed.libraries.size());
+   for(const auto&lib:parsed.libraries){
+    XexResolvedLibrary resolved;resolved.name=lib.name;
+    for(const auto&entry:lib.imports){
+     uint8_t raw[4];if(!memory.read(entry.recordAddress,raw,4))return{ImportResolveStatus::AddressNotMapped,{}};
+     uint32_t value=be32(raw);uint8_t type=uint8_t(value>>24);uint16_t ordinal=uint16_t(value&0xffffu);
+     if(!ordinal)return{ImportResolveStatus::MalformedRecord,{}};
+     if(type==0){
+      if(resolved.imports.size()>=65536)return{ImportResolveStatus::LimitExceeded,{}};
+      resolved.imports.push_back({ordinal,entry.recordAddress,0,false});
+     }else if(type==1){
+      if(resolved.imports.empty())return{ImportResolveStatus::MalformedRecord,{}};
+      auto&prior=resolved.imports.back();
+      if(prior.ordinal!=ordinal||prior.thunkAddress)return{ImportResolveStatus::MalformedRecord,{}};
+      prior.thunkAddress=entry.recordAddress;prior.isFunction=true;
+     }else return{ImportResolveStatus::MalformedRecord,{}};
+    }
+    result.libraries.push_back(std::move(resolved));
+   }
+  }catch(...){return{ImportResolveStatus::LimitExceeded,{}};}
+  return result;
+ }
+};
+enum class ImportLinkStatus:uint8_t{Linked,NoFunctionThunks,InvalidImportRecords,AddressNotMapped,MemoryError};
 enum class ImportDispatchStatus:uint8_t{NotThunk,Handled,NotImplemented};
 struct ImportBinding {
  std::string library,name;
  uint16_t ordinal=0;
- uint32_t guestAddress=0;
- bool known=false,isVariable=false;
+ uint32_t valueAddress=0,guestAddress=0;
+ bool known=false;
 };
 class GuestImportLinker {
  using Handler=std::function<bool(alliance::kernel::PpcContext&,AddressSpace&)>;
  std::unordered_map<uint32_t,ImportBinding> bindings_;
  std::unordered_map<std::string,Handler> handlers_;
+ std::unordered_map<uint32_t,std::array<uint8_t,4>> originalInstructions_;
  static std::string key(const std::string&library,uint16_t ordinal){
   std::string k=library;for(char&c:k)if(c>='A'&&c<='Z')c=char(c-'A'+'a');
   if(k=="xboxkrnl")k="xboxkrnl.exe";if(k=="xam")k="xam.xex";
   k.push_back('#');k+=std::to_string(ordinal);return k;
  }
 public:
- ImportLinkStatus link(const ImportParseResult&imports,const XboxExportRegistry&exports,AddressSpace&memory){
-  if(imports.status!=ImportParseStatus::Success)return imports.status==ImportParseStatus::NoImportTable?ImportLinkStatus::NoImports:ImportLinkStatus::MemoryError;
-  size_t count=0;for(const auto&lib:imports.libraries)for(const auto&imp:lib.imports){
-   const auto*e=exports.resolve(lib.name,imp.ordinal);if(!e||!e->isVariable)++count;
-  }
-  if(!count)return ImportLinkStatus::NoImports;
-  if(count>65536)return ImportLinkStatus::TooManyImports;
-  const uint64_t regionBytes=uint64_t(count)*8;
-  uint32_t base=0;bool reserved=false;
-  for(uint32_t attempt=0;attempt<256;++attempt){
-   uint32_t candidate=0x7f000000u-attempt*0x10000u;
-   if(uint64_t(candidate)+regionBytes>0x80000000ull)continue;
-   if(memory.reserve(candidate,static_cast<size_t>(regionBytes))){base=candidate;reserved=true;break;}
-  }
-  if(!reserved)return ImportLinkStatus::AddressSpaceExhausted;
-  std::vector<uint8_t> code;try{code.assign(static_cast<size_t>(regionBytes),0);}catch(...){memory.release(base);return ImportLinkStatus::MemoryError;}
-  size_t slot=0;
+ ImportLinkStatus link(const ImportResolveResult&imports,const XboxExportRegistry&exports,AddressSpace&memory){
+  if(imports.status!=ImportResolveStatus::Success)return imports.status==ImportResolveStatus::NoImportTable?ImportLinkStatus::NoFunctionThunks:ImportLinkStatus::InvalidImportRecords;
+  std::vector<ImportBinding> pending;
   try{
-   bindings_.clear();
    for(const auto&lib:imports.libraries)for(const auto&imp:lib.imports){
+    if(!imp.isFunction||!imp.thunkAddress)continue;
     const auto*e=exports.resolve(lib.name,imp.ordinal);
-    if(e&&e->isVariable)continue; // data exports need data mapping, not a call thunk
-    const uint32_t address=base+static_cast<uint32_t>(slot*8);
-    // PPC 'sc' trap followed by 'blr' as a fail-closed fallback.
-    const uint8_t stub[8]={0x44,0x00,0x00,0x02,0x4e,0x80,0x00,0x20};
-    std::copy_n(stub,8,code.data()+slot*8);
-    ImportBinding binding{lib.name,e?e->name:std::string(),imp.ordinal,address,e!=nullptr,false};
-    bindings_.emplace(address,std::move(binding));++slot;
+    if(e&&e->isVariable)return ImportLinkStatus::InvalidImportRecords;
+    if(!memory.contains(imp.thunkAddress,4))return ImportLinkStatus::AddressNotMapped;
+    pending.push_back({lib.name,e?e->name:std::string(),imp.ordinal,imp.valueAddress,imp.thunkAddress,e!=nullptr});
    }
-  }catch(...){bindings_.clear();memory.release(base);return ImportLinkStatus::MemoryError;}
-  if(!memory.write(base,code.data(),code.size())){bindings_.clear();memory.release(base);return ImportLinkStatus::MemoryError;}
+  }catch(...){return ImportLinkStatus::MemoryError;}
+  if(pending.empty())return ImportLinkStatus::NoFunctionThunks;
+  std::unordered_map<uint32_t,ImportBinding> nextBindings;
+  std::unordered_map<uint32_t,std::array<uint8_t,4>> originals;
+  std::vector<uint32_t> patched;
+  try{
+   for(const auto&b:pending){
+    if(bindings_.count(b.guestAddress)||nextBindings.count(b.guestAddress))return ImportLinkStatus::InvalidImportRecords;
+    std::array<uint8_t,4> old{};if(!memory.read(b.guestAddress,old.data(),old.size()))return ImportLinkStatus::AddressNotMapped;
+    originals.emplace(b.guestAddress,old);nextBindings.emplace(b.guestAddress,b);
+   }
+  }catch(...){return ImportLinkStatus::MemoryError;}
+  const uint8_t trap[4]={0x44,0x00,0x00,0x02}; // PPC 'sc'; intercepted before CPU decode.
+  for(const auto&b:pending){
+   if(!memory.write(b.guestAddress,trap,sizeof trap)){
+    for(uint32_t address:patched){auto it=originals.find(address);if(it!=originals.end())memory.write(address,it->second.data(),it->second.size());}
+    return ImportLinkStatus::MemoryError;
+   }
+   patched.push_back(b.guestAddress);
+  }
+  for(auto&entry:nextBindings)bindings_.emplace(entry.first,std::move(entry.second));
+  for(auto&entry:originals)originalInstructions_.emplace(entry.first,entry.second);
   return ImportLinkStatus::Linked;
  }
  bool registerHandler(const std::string&library,uint16_t ordinal,Handler handler){
@@ -862,7 +900,6 @@ public:
  }
  size_t thunkCount()const{return bindings_.size();}
 };
-
 static std::wstring FormatXexVersion(uint32_t v){
  return std::to_wstring((v>>28)&15)+L"."+std::to_wstring((v>>24)&15)+L"."+
         std::to_wstring((v>>8)&0xffff)+L"."+std::to_wstring(v&0xff);
@@ -980,7 +1017,7 @@ static void AppendXexImportReport(const std::filesystem::path&path,std::wstring&
   total+=lib.imports.size();
   for(const auto&imp:lib.imports){
    const auto*entry=exports.resolve(lib.name,imp.ordinal);
-   wchar_t prefix[64]{};wsprintfW(prefix,L"    ordinal 0x%04X (raw 0x%08X)",imp.ordinal,imp.encodedValue);
+   wchar_t line[96]{};wsprintfW(line,L"    import descriptor address 0x%08X\\n",imp.recordAddress);report+=line;
    report+=prefix;
    if(entry){
     ++known;if(entry->implemented)++callable;
