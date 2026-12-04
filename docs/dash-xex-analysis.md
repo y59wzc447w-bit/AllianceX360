@@ -92,3 +92,7 @@ A NIST AES-128-CBC known-answer vector and malformed-input rejection check are r
 ## Accuracy note
 
 This is static metadata analysis only. The new Normal-compression parser reads and validates the window-size/first-block metadata; it is not an LZX decoder and does not decrypt the image. It does not establish that the current AllianceX360 runtime can execute this dashboard, and it does not claim that any of the 1,150 imports have been resolved or implemented.
+
+## Guest scheduler hardening
+
+The in-development scheduler now preserves a thread's prior state when it is suspended, including a pending wait; resuming a formerly running thread returns it to the ready queue rather than restoring an invalid running-current state. Terminating a mutex owner releases each owned mutex and transfers ownership to the oldest waiting thread. Kernel object handle allocation skips reserved low values, detects collisions, and wraps back into the usable range rather than issuing handle zero or overwriting a live object. These are project-runtime semantics and are not yet claimed to match the Xbox 360 kernel ABI. Automated scheduler regression tests are still needed.
