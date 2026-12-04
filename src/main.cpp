@@ -585,7 +585,7 @@ static std::vector<std::wstring> gItems;
 static std::vector<size_t> gVisibleItems;
 static HFONT gFont=nullptr,gTitle=nullptr;
 static const wchar_t* gCarouselNames[]={L"GAMES",L"SOCIAL",L"MUSIC",L"VIDEO",L"SYSTEM"};
-static const wchar_t* gCarouselIcons[]={L"G",L"+",L"♫",L"▶",L"⚙"};
+static const wchar_t* gCarouselIcons[]={L"G",L"S",L"M",L"V",L"!"};
 static int gCarouselIndex=0;
 static double gCarouselPosition=0.0;
 static bool gCarouselAnimating=false;
