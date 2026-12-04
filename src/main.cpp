@@ -660,6 +660,51 @@ public:
 };
 }
 
+// Conservative PE32 image mapper for the unencrypted XEX payload.
+// It maps headers/sections into guest AddressSpace but deliberately refuses
+// rebasing and does not resolve Xbox imports or apply relocation records.
+namespace alliance::runtime {
+enum class PeMapStatus:uint8_t{Mapped,InvalidImage,UnsupportedMachine,UnsupportedRebase,BoundsError,MemoryError};
+struct PeMapResult{PeMapStatus status=PeMapStatus::InvalidImage;uint32_t base=0,size=0,entryPoint=0;};
+class PeImageMapper{
+ static uint16_t le16(const uint8_t*p){return uint16_t(p[0])|(uint16_t(p[1])<<8);}
+ static uint32_t le32(const uint8_t*p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
+ static bool range(size_t total,uint64_t off,uint64_t len){return off<=total&&len<=uint64_t(total)-off;}
+public:
+ PeMapResult map(const std::vector<uint8_t>&file,uint32_t guestBase,AddressSpace&memory)const{
+  if(file.size()<0x40||file[0]!='M'||file[1]!='Z')return{PeMapStatus::InvalidImage};
+  const uint32_t pe=le32(file.data()+0x3c);
+  if(!range(file.size(),pe,24)||file[pe]!='P'||file[pe+1]!='E'||file[pe+2]||file[pe+3])return{PeMapStatus::InvalidImage};
+  const uint8_t*coff=file.data()+pe+4;
+  const uint16_t machine=le16(coff),sections=le16(coff+2),optionalSize=le16(coff+16);
+  if(machine!=0x01f0&&machine!=0x01f2)return{PeMapStatus::UnsupportedMachine};
+  if(!sections||sections>96||!range(file.size(),uint64_t(pe)+24,optionalSize)||optionalSize<96)return{PeMapStatus::InvalidImage};
+  const uint8_t*opt=coff+20;
+  if(le16(opt)!=0x10b)return{PeMapStatus::InvalidImage}; // PE32 only
+  const uint32_t preferred=le32(opt+28),imageSize=le32(opt+56),headersSize=le32(opt+60),entryRva=le32(opt+16);
+  if(!imageSize||imageSize>256u*1024u*1024u||!headersSize||headersSize>imageSize||
+     !range(file.size(),0,headersSize)||!range(imageSize,entryRva,1))return{PeMapStatus::BoundsError};
+  if(preferred!=guestBase)return{PeMapStatus::UnsupportedRebase};
+  const uint64_t sectionTable=uint64_t(pe)+24+optionalSize;
+  if(!range(file.size(),sectionTable,uint64_t(sections)*40))return{PeMapStatus::BoundsError};
+  std::vector<uint8_t> mapped;
+  try{mapped.assign(imageSize,0);}catch(...){return{PeMapStatus::MemoryError};}
+  std::copy_n(file.data(),headersSize,mapped.data());
+  for(uint16_t i=0;i<sections;++i){
+   const uint8_t*sh=file.data()+sectionTable+uint64_t(i)*40;
+   const uint32_t virtualSize=le32(sh+8),virtualAddress=le32(sh+12),rawSize=le32(sh+16),rawOffset=le32(sh+20);
+   const uint32_t span=std::max(virtualSize,rawSize);
+   if(!span)continue;
+   if(!range(imageSize,virtualAddress,span)||!range(file.size(),rawOffset,rawSize))return{PeMapStatus::BoundsError};
+   if(rawSize)std::copy_n(file.data()+rawOffset,rawSize,mapped.data()+virtualAddress);
+  }
+  if(!memory.reserve(guestBase,imageSize))return{PeMapStatus::MemoryError};
+  if(!memory.write(guestBase,mapped.data(),mapped.size()))return{PeMapStatus::MemoryError};
+  return{PeMapStatus::Mapped,guestBase,imageSize,guestBase+entryRva};
+ }
+};
+}
+
 // Bootstraps a guest thread only after an external/validated mapper has populated
 // executable memory. This avoids treating encrypted/compressed XEX bytes as raw code.
 namespace alliance::runtime {
