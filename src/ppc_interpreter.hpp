@@ -117,11 +117,15 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
       ++s.instructions;
       return StepStatus::Ok;
     }
-    case 19: { // bclr only (XO=16), unconditional LR target
+    case 19: { // XL-form bclr (XO=16), conditional LR target
       const uint32_t xo = (insn >> 1) & 0x3ffu;
       if (xo != 16) return StepStatus::UnsupportedInstruction;
+      const uint32_t bo = (insn >> 21) & 31u;
+      const uint32_t bi = (insn >> 16) & 31u;
+      const uint32_t target = s.lr & ~3u; // capture before LK updates LR
+      const bool taken = BranchCondition(s, bo, bi);
       if (insn & 1u) s.lr = nextPc;
-      s.pc = s.lr & ~3u;
+      s.pc = taken ? target : nextPc;
       ++s.instructions;
       return StepStatus::Ok;
     }
