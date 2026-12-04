@@ -978,19 +978,31 @@ public:
 // Bootstraps a guest thread only after an external/validated mapper has populated
 // executable memory. This avoids treating encrypted/compressed XEX bytes as raw code.
 namespace alliance::runtime {
-enum class BootStatus:uint8_t{Started,InvalidXex,EntryNotMapped,StackNotMapped,ThreadCreationFailed};
-struct BootResult{BootStatus status=BootStatus::InvalidXex;uint32_t threadId=0,entryPoint=0;};
+enum class BootStatus:uint8_t{Started,InvalidXex,EntryNotMapped,StackNotMapped,ImportTableInvalid,ImportRecordsInvalid,ImportLinkFailed,ThreadCreationFailed};
+struct BootResult{BootStatus status=BootStatus::InvalidXex;uint32_t threadId=0,entryPoint=0,linkedThunks=0;};
 class XexBootManager{
  XexLoader loader_;
 public:
- BootResult bootMapped(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,uint32_t stackPointer,uint32_t priority=16)const{
-  auto x=loader_.inspect(path);if(!x.metadata.hasEntryPoint)return{BootStatus::InvalidXex,0,0};
+ BootResult bootMapped(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,uint32_t stackPointer,const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16)const{
+  auto x=loader_.inspect(path);if(!x.metadata.hasEntryPoint)return{BootStatus::InvalidXex,0,0,0};
   uint32_t entry=x.metadata.entryPoint;
-  if((entry&3u)||!memory.contains(entry,4))return{BootStatus::EntryNotMapped,0,entry};
-  uint32_t alignedStack=stackPointer&~15u;if(alignedStack<16||!memory.contains(alignedStack-16,16))return{BootStatus::StackNotMapped,0,entry};
+  if((entry&3u)||!memory.contains(entry,4))return{BootStatus::EntryNotMapped,0,entry,0};
+  uint32_t alignedStack=stackPointer&~15u;if(alignedStack<16||!memory.contains(alignedStack-16,16))return{BootStatus::StackNotMapped,0,entry,0};
+  XexImportParser parser;auto parsed=parser.parse(path);
+  uint32_t linked=0;
+  if(parsed.status!=ImportParseStatus::NoImportTable){
+   if(parsed.status!=ImportParseStatus::Success)return{BootStatus::ImportTableInvalid,0,entry,0};
+   XexImportResolver resolver;auto resolved=resolver.resolve(parsed,memory);
+   if(resolved.status!=ImportResolveStatus::Success)return{BootStatus::ImportRecordsInvalid,0,entry,0};
+   auto linkStatus=linker.link(resolved,exports,memory);
+   if(linkStatus!=ImportLinkStatus::Linked&&linkStatus!=ImportLinkStatus::NoFunctionThunks)
+    return{BootStatus::ImportLinkFailed,0,entry,0};
+   linked=linker.thunkCount();
+  }
   alliance::kernel::PpcContext c{};c.pc=entry;c.gpr[1]=alignedStack;
-  uint32_t id=scheduler.create(priority,c);if(!id)return{BootStatus::ThreadCreationFailed,0,entry};
-  return{BootStatus::Started,id,entry};
+  uint32_t id=scheduler.create(priority,c);
+  if(!id){if(linked)linker.unlink(memory);return{BootStatus::ThreadCreationFailed,0,entry,0};}
+  return{BootStatus::Started,id,entry,linked};
  }
 };
 }
