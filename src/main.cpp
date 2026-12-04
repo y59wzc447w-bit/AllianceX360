@@ -725,7 +725,7 @@ public:
     if(!readAt(f,value,info,sizeof info,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
     m.titleId=be32(info+12);m.hasExecutionInfo=true;
    }
-   if(key==0x000200ffu){
+   if(key==0x00018002u){
     uint8_t sizeBytes[4];
     if(!readAt(f,value,sizeBytes,4,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
     const uint32_t libraryBytes=be32(sizeBytes);
