@@ -96,3 +96,7 @@ This is static metadata analysis only. The new Normal-compression parser reads a
 ## Guest scheduler hardening
 
 The in-development scheduler now preserves a thread's prior state when it is suspended, including a pending wait; resuming a formerly running thread returns it to the ready queue rather than restoring an invalid running-current state. Terminating a mutex owner releases each owned mutex and transfers ownership to the oldest waiting thread. Kernel object handle allocation skips reserved low values, detects collisions, and wraps back into the usable range rather than issuing handle zero or overwriting a live object. These are project-runtime semantics and are not yet claimed to match the Xbox 360 kernel ABI. Automated scheduler regression tests are still needed.
+
+## Scheduler module and regression coverage
+
+The guest scheduler has been extracted to `src/kernel_scheduler.hpp`, making its thread and synchronization primitives independently includable. `tests/kernel_scheduler_tests.cpp` covers priority selection and round-robin scheduling, manual-reset event behavior, semaphore wake-up, suspension/resumption of a pending wait, mutex ownership transfer on release and owner termination, and wait timeout handling. A thread already in `Waiting` cannot enqueue a second wait; beginning a new wait clears a stale timeout result. These tests exercise AllianceX360's current project-local scheduler model and do not establish Xbox 360 kernel ABI compatibility.
