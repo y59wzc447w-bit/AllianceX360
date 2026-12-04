@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include <functional>
 #include "xbox_export_tables.hpp"
+#include "xex_crypto.hpp"
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
