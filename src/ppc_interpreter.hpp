@@ -1,0 +1,139 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <string>
+
+namespace alliance::cpu {
+
+// Small, deterministic interpreter foundation. Guest memory access is injected;
+// the core never casts guest addresses to host pointers.
+enum class StepStatus : uint8_t {
+  Ok, InvalidOpcode, MemoryFault, AlignmentFault, UnsupportedInstruction
+};
+
+struct PpcState {
+  std::array<uint32_t, 32> gpr{};
+  uint32_t pc = 0;
+  uint32_t lr = 0;
+  uint32_t ctr = 0;
+  uint32_t xer = 0;
+  uint32_t cr = 0;
+  uint64_t instructions = 0;
+};
+
+using ReadWord = std::function<bool(uint32_t, uint32_t&)>;
+using WriteWord = std::function<bool(uint32_t, uint32_t)>;
+
+inline int32_t SignExtend16(uint32_t value) {
+  return static_cast<int16_t>(value & 0xffffu);
+}
+
+inline StepStatus Step(PpcState& s, const ReadWord& read,
+                       const WriteWord& write) {
+  uint32_t insn = 0;
+  if ((s.pc & 3u) != 0)
+    return StepStatus::AlignmentFault;
+  if (!read || !read(s.pc, insn))
+    return StepStatus::MemoryFault;
+
+  const uint32_t oldPc = s.pc;
+  const uint32_t nextPc = oldPc + 4u;
+  const uint32_t opcode = insn >> 26;
+  const uint32_t rt = (insn >> 21) & 31u;
+  const uint32_t ra = (insn >> 16) & 31u;
+  const uint32_t rb = (insn >> 11) & 31u;
+  const int32_t imm = SignExtend16(insn);
+  auto base = [&]() -> uint32_t { return ra ? s.gpr[ra] : 0u; };
+
+  switch (opcode) {
+    case 14: // addi
+      s.gpr[rt] = base() + static_cast<uint32_t>(imm);
+      break;
+    case 15: // addis
+      s.gpr[rt] = base() + (static_cast<uint32_t>(imm) << 16);
+      break;
+    case 24: // ori
+      s.gpr[rt] = s.gpr[rt] | (insn & 0xffffu);
+      break;
+    case 25: // oris
+      s.gpr[rt] = s.gpr[rt] | ((insn & 0xffffu) << 16);
+      break;
+    case 32: // lwz
+    case 33: { // lwzu
+      const uint32_t addr = base() + static_cast<uint32_t>(imm);
+      if (addr & 3u) return StepStatus::AlignmentFault;
+      uint32_t value = 0;
+      if (!read(addr, value)) return StepStatus::MemoryFault;
+      s.gpr[rt] = value;
+      if (opcode == 33) {
+        if (!ra || ra == rt) return StepStatus::InvalidOpcode;
+        s.gpr[ra] = addr;
+      }
+      break;
+    }
+    case 36: // stw
+    case 37: { // stwu
+      const uint32_t addr = base() + static_cast<uint32_t>(imm);
+      if (addr & 3u) return StepStatus::AlignmentFault;
+      if (!write || !write(addr, s.gpr[rt])) return StepStatus::MemoryFault;
+      if (opcode == 37) {
+        if (!ra || ra == rt) return StepStatus::InvalidOpcode;
+        s.gpr[ra] = addr;
+      }
+      break;
+    }
+    case 18: { // b / bl, AA=0 only (branch displacement sign-extended)
+      int32_t disp = static_cast<int32_t>(insn & 0x03fffffcu);
+      if (disp & 0x02000000) disp |= static_cast<int32_t>(0xfc000000u);
+      if (insn & 1u) s.lr = nextPc;
+      s.pc = (insn & 2u) ? static_cast<uint32_t>(disp)
+                         : oldPc + static_cast<uint32_t>(disp);
+      ++s.instructions;
+      return StepStatus::Ok;
+    }
+    case 19: { // bclr only (XO=16), unconditional LR target
+      const uint32_t xo = (insn >> 1) & 0x3ffu;
+      if (xo != 16) return StepStatus::UnsupportedInstruction;
+      if (insn & 1u) s.lr = nextPc;
+      s.pc = s.lr & ~3u;
+      ++s.instructions;
+      return StepStatus::Ok;
+    }
+    case 31: { // extended opcodes: nop-like OR and basic add
+      const uint32_t xo = (insn >> 1) & 0x3ffu;
+      if (xo == 444) { // or rA,rS,rB (fields differ from D-form)
+        const uint32_t rs = rt;
+        const uint32_t rA = ra;
+        s.gpr[rA] = s.gpr[rs] | s.gpr[rb];
+      } else if (xo == 266) { // add rD,rA,rB
+        s.gpr[rt] = s.gpr[ra] + s.gpr[rb];
+      } else {
+        return StepStatus::UnsupportedInstruction;
+      }
+      break;
+    }
+    default:
+      return StepStatus::UnsupportedInstruction;
+  }
+
+  s.pc = nextPc;
+  ++s.instructions;
+  return StepStatus::Ok;
+}
+
+// Maximum instruction count is mandatory: guest loops cannot monopolize host.
+inline StepStatus Run(PpcState& state, uint32_t maxInstructions,
+                      const ReadWord& read, const WriteWord& write,
+                      uint32_t& executed) {
+  executed = 0;
+  while (executed < maxInstructions) {
+    const auto status = Step(state, read, write);
+    if (status != StepStatus::Ok) return status;
+    ++executed;
+  }
+  return StepStatus::Ok;
+}
+
+} // namespace alliance::cpu
