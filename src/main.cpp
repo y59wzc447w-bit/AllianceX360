@@ -647,7 +647,6 @@ static void BrowseAdd(){wchar_t p[32768]{};OPENFILENAMEW o{};o.lStructSize=sizeo
 // Supported extraction: unencrypted XEX2 with no compression or Basic zero-fill
 // compression. Retail AES and Normal/LZX compression are reported as unsupported.
 namespace alliance::runtime {
-struct XexPageDescriptor{uint32_t pageCount=0,sectionType=0;std::array<uint8_t,20> hash{};};
 struct XexMetadata{
  uint32_t moduleFlags=0,fileDataOffset=0,securityInfoOffset=0,entryPoint=0;
  uint32_t imageSize=0,loadAddress=0,imageFlags=0,pageDescriptorCount=0,pageSize=0,totalDescribedPages=0;
