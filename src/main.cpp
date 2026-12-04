@@ -226,12 +226,18 @@ public:
 // Cooperative guest execution bridge: schedules a kernel thread and advances its
 // PPC context through bounded instruction quanta. Faults stop that guest thread.
 namespace alliance::runtime {
+enum class ImportDispatchStatus:uint8_t{NotThunk,Handled,NotImplemented};
+class GuestImportDispatcher {
+public:
+ virtual ~GuestImportDispatcher()=default;
+ virtual ImportDispatchStatus dispatch(uint32_t guestAddress,alliance::kernel::PpcContext&context,AddressSpace&memory)const=0;
+};
 enum class ExecutionStop:uint8_t{QuantumComplete,NoRunnableThread,MemoryFault,UnsupportedInstruction,ImportNotImplemented};
 struct ExecutionReport{ExecutionStop stop=ExecutionStop::NoRunnableThread;uint32_t threadId=0,instructions=0,faultInstruction=0;};
 class ExecutionLoop{
- PpcCore cpu_; alliance::kernel::Scheduler& scheduler_; AddressSpace& memory_;GuestImportLinker*imports_=nullptr;
+ PpcCore cpu_; alliance::kernel::Scheduler& scheduler_; AddressSpace& memory_;GuestImportDispatcher*imports_=nullptr;
 public:
- ExecutionLoop(alliance::kernel::Scheduler& s,AddressSpace& m,GuestImportLinker*imports=nullptr):scheduler_(s),memory_(m),imports_(imports){}
+ ExecutionLoop(alliance::kernel::Scheduler& s,AddressSpace& m,GuestImportDispatcher*imports=nullptr):scheduler_(s),memory_(m),imports_(imports){}
  ExecutionReport runQuantum(uint32_t budget=1000){
   auto*t=scheduler_.schedule();if(!t)return{ExecutionStop::NoRunnableThread,0,0,0};
   const uint32_t id=t->id;auto*live=scheduler_.thread(id);if(!live)return{ExecutionStop::NoRunnableThread,0,0,0};
@@ -813,7 +819,6 @@ public:
     for(const auto&entry:lib.imports){
      uint8_t raw[4];if(!memory.read(entry.recordAddress,raw,4))return{ImportResolveStatus::AddressNotMapped,{}};
      uint32_t value=be32(raw);uint8_t type=uint8_t(value>>24);uint16_t ordinal=uint16_t(value&0xffffu);
-     if(!ordinal)return{ImportResolveStatus::MalformedRecord,{}};
      if(type==0){
       if(resolved.imports.size()>=65536)return{ImportResolveStatus::LimitExceeded,{}};
       resolved.imports.push_back({ordinal,entry.recordAddress,0,false});
@@ -831,14 +836,13 @@ public:
  }
 };
 enum class ImportLinkStatus:uint8_t{Linked,NoFunctionThunks,InvalidImportRecords,AddressNotMapped,MemoryError};
-enum class ImportDispatchStatus:uint8_t{NotThunk,Handled,NotImplemented};
 struct ImportBinding {
  std::string library,name;
  uint16_t ordinal=0;
  uint32_t valueAddress=0,guestAddress=0;
  bool known=false;
 };
-class GuestImportLinker {
+class GuestImportLinker : public GuestImportDispatcher {
  using Handler=std::function<bool(alliance::kernel::PpcContext&,AddressSpace&)>;
  std::unordered_map<uint32_t,ImportBinding> bindings_;
  std::unordered_map<std::string,Handler> handlers_;
@@ -891,7 +895,7 @@ public:
  const ImportBinding* find(uint32_t guestAddress)const{
   auto it=bindings_.find(guestAddress);return it==bindings_.end()?nullptr:&it->second;
  }
- ImportDispatchStatus dispatch(uint32_t guestAddress,alliance::kernel::PpcContext&context,AddressSpace&memory)const{
+ ImportDispatchStatus dispatch(uint32_t guestAddress,alliance::kernel::PpcContext&context,AddressSpace&memory)const override{
   auto it=bindings_.find(guestAddress);if(it==bindings_.end())return ImportDispatchStatus::NotThunk;
   auto handler=handlers_.find(key(it->second.library,it->second.ordinal));
   if(handler==handlers_.end()||!it->second.known)return ImportDispatchStatus::NotImplemented;
@@ -1009,28 +1013,17 @@ static void AppendXexImportReport(const std::filesystem::path&path,std::wstring&
  report+=L"\n\nXbox import libraries:\n";
  if(parsed.status==alliance::runtime::ImportParseStatus::NoImportTable){report+=L"No import-library table present.";return;}
  if(parsed.status!=alliance::runtime::ImportParseStatus::Success){report+=L"Import table rejected (malformed or unsupported structure).";return;}
- static const alliance::runtime::XboxExportRegistry exports;
- size_t total=0,known=0,unknown=0,callable=0;
+ size_t total=0;
  for(const auto&lib:parsed.libraries){
-  report+=std::wstring(lib.name.begin(),lib.name.end())+L" — "+std::to_wstring(lib.imports.size())+L" imports\n";
+  report+=std::wstring(lib.name.begin(),lib.name.end())+L" — "+std::to_wstring(lib.imports.size())+L" import records\n";
   report+=L"  Version: "+alliance::runtime::FormatXexVersion(lib.version)+L"  Min: "+alliance::runtime::FormatXexVersion(lib.minVersion)+L"\n";
   total+=lib.imports.size();
-  for(const auto&imp:lib.imports){
-   const auto*entry=exports.resolve(lib.name,imp.ordinal);
-   wchar_t line[96]{};wsprintfW(line,L"    import descriptor address 0x%08X\\n",imp.recordAddress);report+=line;
-   report+=prefix;
-   if(entry){
-    ++known;if(entry->implemented)++callable;
-    report+=L" -> "+std::wstring(entry->name.begin(),entry->name.end());
-    report+=entry->isVariable?L" [data export]":L" [function export]";
-    report+=entry->implemented?L" [implemented]":L" [name known; service not implemented]";
-   }else{++unknown;report+=L" [unknown ordinal]";}
-   report+=L"\n";
+  for(const auto&entry:lib.imports){
+   wchar_t line[80]{};wsprintfW(line,L"    descriptor address: 0x%08X\n",entry.recordAddress);report+=line;
   }
  }
- report+=L"Total imports: "+std::to_wstring(total)+L" | named: "+std::to_wstring(known)+
-         L" | unknown: "+std::to_wstring(unknown)+L" | callable: "+std::to_wstring(callable)+L"\n";
- report+=L"Reference tables are not keyed to this XEX's exact kernel/XAM build; verify library versions before linking. Names are sourced from pinned BSD-3-Clause research tables (see THIRD_PARTY_NOTICES.md). Known names are not callable services.";
+ report+=L"Import records: "+std::to_wstring(total)+L"\n";
+ report+=L"These are guest virtual addresses, not ordinal values. Ordinals and function-thunk addresses are decoded only after the PE image is mapped into guest memory.";
 }
 static void ExportXexPe(const std::filesystem::path& source){
  alliance::runtime::XexLoader loader;auto result=loader.extractBaseImage(source);
