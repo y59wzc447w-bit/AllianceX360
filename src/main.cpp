@@ -214,7 +214,7 @@ public:
  virtual ~GuestImportDispatcher()=default;
  virtual ImportDispatchStatus dispatch(uint32_t guestAddress,alliance::kernel::PpcContext&context,AddressSpace&memory)const=0;
 };
-enum class ExecutionStop:uint8_t{QuantumComplete,NoRunnableThread,ThreadBlocked,ThreadSuspended,ThreadTerminated,MemoryFault,UnsupportedInstruction,ImportNotImplemented};
+enum class ExecutionStop:uint8_t{QuantumComplete,NoRunnableThread,ThreadBlocked,ThreadSuspended,ThreadYielded,ThreadTerminated,MemoryFault,UnsupportedInstruction,ImportNotImplemented};
 struct ExecutionReport{ExecutionStop stop=ExecutionStop::NoRunnableThread;uint32_t threadId=0,instructions=0,faultInstruction=0;};
 class ExecutionLoop{
  PpcCore cpu_; alliance::kernel::Scheduler& scheduler_; AddressSpace& memory_;GuestImportDispatcher*imports_=nullptr;
@@ -223,6 +223,7 @@ class ExecutionLoop{
   switch(state){
    case ThreadState::Waiting:return ExecutionStop::ThreadBlocked;
    case ThreadState::Suspended:return ExecutionStop::ThreadSuspended;
+   case ThreadState::Ready:return ExecutionStop::ThreadYielded;
    case ThreadState::Terminated:return ExecutionStop::ThreadTerminated;
    default:return ExecutionStop::QuantumComplete;
   }
