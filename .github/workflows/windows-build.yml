@@ -2,9 +2,10 @@ name: Windows x64 build and auto-release
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'feature/**' ]
     tags: [ 'v*' ]
   pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +20,7 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -A x64
       - name: Build Release
-        run: cmake --build build --config Release
+        run: cmake --build build --config Release --parallel
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
