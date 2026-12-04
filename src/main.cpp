@@ -1316,8 +1316,8 @@ case WM_PAINT:{
  // Subtle section backplates give the library and details area an NXE-style panel treatment.
  HBRUSH panelBrush=CreateSolidBrush(panel);HPEN edge=CreatePen(PS_SOLID,1,RGB(48,66,86));
  oldPen=SelectObject(dc,edge);HGDIOBJ oldBrush=SelectObject(dc,panelBrush);
- RoundRect(dc,18,176,(r.right>140?r.right-18:140),(r.bottom>300?r.bottom-178:300),12,12);
- RoundRect(dc,18,(r.bottom>300?r.bottom-174:300),(r.right>140?r.right-18:140),(r.bottom>340?r.bottom-136:340),10,10);
+ Rectangle(dc,18,176,(r.right>140?r.right-18:140),(r.bottom>300?r.bottom-178:300));
+ Rectangle(dc,18,(r.bottom>300?r.bottom-174:300),(r.right>140?r.right-18:140),(r.bottom>340?r.bottom-136:340));
  SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(panelBrush);DeleteObject(edge);
  SetTextColor(dc,muted);
  const wchar_t*libraryLabel=L"MY GAME LIBRARY";TextOutW(dc,25,158,libraryLabel,(int)wcslen(libraryLabel));
