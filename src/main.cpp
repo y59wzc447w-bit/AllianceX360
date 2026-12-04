@@ -703,10 +703,10 @@ public:
   uint8_t head[12];if(!readAt(f,importOffset,head,sizeof head,fileSize))return{ImportParseStatus::MalformedHeader,{}};
   const uint32_t totalSize=be32(head),stringSize=be32(head+4),stringCount=be32(head+8);
   if(totalSize<12||totalSize>16u*1024u*1024u||!range(fileSize,importOffset,totalSize)||
-     stringSize<4||stringSize>totalSize-8||stringCount>256)
+     stringSize>totalSize-12||stringCount>256)
    return{ImportParseStatus::MalformedHeader,{}};
   const uint64_t stringDataOffset=uint64_t(importOffset)+12;
-  const uint32_t stringBytes=stringSize-4;
+  const uint32_t stringBytes=stringSize;
   if(!range(totalSize,12,stringBytes))return{ImportParseStatus::MalformedStrings,{}};
   std::vector<std::string> strings;
   try{strings.reserve(stringCount);}catch(...){return{ImportParseStatus::LimitExceeded,{}};}
@@ -724,7 +724,7 @@ public:
    strings.push_back(std::move(value));
    cursor=(cursor+3u)&~3u;
   }
-  uint64_t libraryCursor=12ull+stringSize-4;
+  uint64_t libraryCursor=12ull+stringSize;
   // The format places library records immediately after the string table.
   if(libraryCursor>totalSize)return{ImportParseStatus::MalformedLibrary,{}};
   ImportParseResult result;result.status=ImportParseStatus::Success;
@@ -733,7 +733,7 @@ public:
    uint8_t lib[0x28];if(!readAt(f,uint64_t(importOffset)+libraryCursor,lib,sizeof lib,fileSize))
     return{ImportParseStatus::MalformedLibrary,{}};
    const uint32_t libSize=be32(lib),id=be32(lib+0x18),version=be32(lib+0x1c),minVersion=be32(lib+0x20);
-   const uint16_t nameIndex=be16(lib+0x24),imports=be16(lib+0x26);
+   const uint16_t nameIndex=uint16_t(be16(lib+0x24)&0xffu),imports=be16(lib+0x26);
    if(libSize<0x28||libSize>totalSize-libraryCursor||uint64_t(0x28)+uint64_t(imports)*4>libSize||
       nameIndex>=strings.size())return{ImportParseStatus::MalformedLibrary,{}};
    if(result.libraries.size()>=64)return{ImportParseStatus::LimitExceeded,{}};
@@ -877,6 +877,22 @@ static bool InspectXex(const std::filesystem::path& p,std::wstring& report){
  report+=L"\n\nStructural bounds checks passed. This is a parser/inspector only: Xbox CPU execution, virtual memory, relocations, imports, kernel syscalls, XAM/XUI, graphics and audio services are not implemented; it cannot run XEX game code.";
  return true;
 }
+static void AppendXexImportReport(const std::filesystem::path&path,std::wstring&report){
+ alliance::runtime::XexImportParser parser;auto parsed=parser.parse(path);
+ report+=L"\n\nXbox import libraries:\n";
+ if(parsed.status==alliance::runtime::ImportParseStatus::NoImportTable){report+=L"No import-library table present.";return;}
+ if(parsed.status!=alliance::runtime::ImportParseStatus::Success){report+=L"Import table rejected (malformed or unsupported structure).";return;}
+ size_t total=0;
+ for(const auto&lib:parsed.libraries){
+  report+=std::wstring(lib.name.begin(),lib.name.end())+L" — "+std::to_wstring(lib.imports.size())+L" imports\n";
+  report+=L"  Version: "+alliance::runtime::FormatXexVersion(lib.version)+L"  Min: "+alliance::runtime::FormatXexVersion(lib.minVersion)+L"\n";
+  total+=lib.imports.size();
+  for(const auto&imp:lib.imports){
+   wchar_t line[64]{};wsprintfW(line,L"    ordinal 0x%04X (raw 0x%08X)\n",imp.ordinal,imp.encodedValue);report+=line;
+  }
+ }
+ report+=L"Total imports: "+std::to_wstring(total)+L"\nNames are not guessed: the Xbox Kernel/XAM ordinal export database and callable implementations are separate pending work.";
+}
 static void ExportXexPe(const std::filesystem::path& source){
  alliance::runtime::XexLoader loader;auto result=loader.extractBaseImage(source);
  if(result.status!=alliance::runtime::XexExtractStatus::Success){
@@ -910,7 +926,7 @@ case WM_CREATE:
  gList=CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LBS_NOTIFY|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,24,145,650,300,h,(HMENU)ID_LIST,nullptr,nullptr);
  {HWND b=CreateWindowW(L"BUTTON",L"+ ADD EXE / XEX",WS_CHILD|WS_VISIBLE,24,460,180,42,h,(HMENU)ID_ADD,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"▶ START GAME",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,214,460,180,42,h,(HMENU)ID_LAUNCH,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"REMOVE",WS_CHILD|WS_VISIBLE,404,460,150,42,h,(HMENU)ID_REMOVE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"EXTRACT PE",WS_CHILD|WS_VISIBLE,564,460,140,42,h,(HMENU)ID_RUNTIME_EXTRACT,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
  gStatus=CreateWindowW(L"STATIC",L"MY GAMES · Select a title and press START GAME (double-click also launches)",WS_CHILD|WS_VISIBLE,24,525,700,34,h,nullptr,nullptr,nullptr);SendMessageW(gList,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gStatus,WM_SETFONT,(WPARAM)gFont,TRUE);Load();return 0;
-case WM_COMMAND:switch(LOWORD(w)){case ID_LIST:if(HIWORD(w)==LBN_DBLCLK)Launch();return 0;case ID_RUNTIME:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size()){std::wstring report;bool ok=InspectXex(gItems[n],report);MessageBoxW(h,report.c_str(),ok?L"XEX2 container inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}case ID_MODE_BLADES:Mode(L"Blades");return 0;case ID_MODE_NXE:Mode(L"NXE");return 0;case ID_MODE_METRO:Mode(L"Metro");return 0;case ID_ADD:BrowseAdd();return 0;case ID_LAUNCH:Launch();return 0;case ID_RUNTIME_EXTRACT:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size())ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}case ID_REMOVE:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size()){gItems.erase(gItems.begin()+n);Refresh();Save();SetStatus(L"Removed from library.");}else SetStatus(L"Select an item to remove.");return 0;}}return 0;
+case WM_COMMAND:switch(LOWORD(w)){case ID_LIST:if(HIWORD(w)==LBN_DBLCLK)Launch();return 0;case ID_RUNTIME:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size()){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok)AppendXexImportReport(gItems[n],report);MessageBoxW(h,report.c_str(),ok?L"XEX2 container inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}case ID_MODE_BLADES:Mode(L"Blades");return 0;case ID_MODE_NXE:Mode(L"NXE");return 0;case ID_MODE_METRO:Mode(L"Metro");return 0;case ID_ADD:BrowseAdd();return 0;case ID_LAUNCH:Launch();return 0;case ID_RUNTIME_EXTRACT:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size())ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}case ID_REMOVE:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size()){gItems.erase(gItems.begin()+n);Refresh();Save();SetStatus(L"Removed from library.");}else SetStatus(L"Select an item to remove.");return 0;}}return 0;
 case WM_ERASEBKGND:return 1;
 case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);COLORREF bg=RGB(16,22,34),accent=RGB(90,180,255);if(gMode==L"Blades"){bg=RGB(5,32,74);accent=RGB(70,190,255);}else if(gMode==L"NXE"){bg=RGB(18,55,31);accent=RGB(120,235,130);}else{bg=RGB(16,22,34);accent=RGB(125,190,255);}HBRUSH b=CreateSolidBrush(bg);FillRect(dc,&r,b);DeleteObject(b);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(244,247,255));SelectObject(dc,gTitle);const wchar_t*title=L"AllianceX360 Dashboard";TextOutW(dc,24,22,title,(int)wcslen(title));SelectObject(dc,gFont);SetTextColor(dc,accent);std::wstring sub=L"Mode: "+gMode+L"   ·   XEX2 container inspection · game execution not implemented";TextOutW(dc,24,55,sub.c_str(),(int)sub.size());HPEN pen=CreatePen(PS_SOLID,2,accent);auto old=SelectObject(dc,pen);MoveToEx(dc,24,72,nullptr);LineTo(dc,674,72);SelectObject(dc,old);DeleteObject(pen);EndPaint(h,&ps);return 0;}
 case WM_DESTROY:Save();if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);PostQuitMessage(0);return 0;
