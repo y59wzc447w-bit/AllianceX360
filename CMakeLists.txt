@@ -78,3 +78,7 @@ if(BUILD_TESTING)
     add_test(NAME AllianceX360.AES128CBC COMMAND AllianceX360CryptoTests)
   endif()
 endif()
+
+  add_executable(AllianceX360PpcInterpreterTests tests/ppc_interpreter_tests.cpp)
+  target_compile_features(AllianceX360PpcInterpreterTests PRIVATE cxx_std_20)
+  add_test(NAME AllianceX360.PpcInterpreter COMMAND AllianceX360PpcInterpreterTests)
