@@ -1044,8 +1044,12 @@ public:
    if(rawSize)std::copy_n(file.data()+rawOffset,rawSize,mapped.data()+virtualAddress);
   }
   if(!entryExecutable)return{PeMapStatus::InvalidImage};
+  if(uint64_t(guestBase)+imageSize>0x100000000ull)return{PeMapStatus::BoundsError};
   if(!memory.reserve(guestBase,imageSize))return{PeMapStatus::MemoryError};
-  if(!memory.write(guestBase,mapped.data(),mapped.size()))return{PeMapStatus::MemoryError};
+  if(!memory.write(guestBase,mapped.data(),mapped.size())){
+   memory.release(guestBase);
+   return{PeMapStatus::MemoryError};
+  }
   return{PeMapStatus::Mapped,guestBase,imageSize,guestBase+entryRva};
  }
 };
@@ -1054,33 +1058,72 @@ public:
 // Bootstraps a guest thread only after an external/validated mapper has populated
 // executable memory. This avoids treating encrypted/compressed XEX bytes as raw code.
 namespace alliance::runtime {
-enum class BootStatus:uint8_t{Started,InvalidXex,EntryNotMapped,StackNotMapped,ImportTableInvalid,ImportRecordsInvalid,ImportLinkFailed,ThreadCreationFailed};
-struct BootResult{BootStatus status=BootStatus::InvalidXex;uint32_t threadId=0,entryPoint=0,linkedThunks=0;};
+enum class BootStatus:uint8_t{
+ Started,InvalidXex,ExtractionFailed,MappingFailed,EntryNotMapped,StackNotMapped,
+ ImportTableInvalid,ImportRecordsInvalid,ImportLinkFailed,ThreadCreationFailed
+};
+struct BootResult{
+ BootStatus status=BootStatus::InvalidXex;
+ uint32_t threadId=0,entryPoint=0,linkedThunks=0,imageBase=0,imageSize=0,stackBase=0;
+};
 class XexBootManager{
  XexLoader loader_;
+ static constexpr uint32_t StackBase=0x7f000000u,StackSize=0x00100000u;
 public:
+ // Lower-level entry for callers that already mapped an image and stack.
  BootResult bootMapped(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,uint32_t stackPointer,const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16)const{
-  auto x=loader_.inspect(path);if(!x.metadata.hasEntryPoint)return{BootStatus::InvalidXex,0,0,0};
-  if(!RegisterCoreXboxKernelHandlers(linker,scheduler))return{BootStatus::ImportLinkFailed,0,0,0};
+  auto x=loader_.inspect(path);if(!x.metadata.hasEntryPoint)return{BootStatus::InvalidXex};
+  if(!RegisterCoreXboxKernelHandlers(linker,scheduler))return{BootStatus::ImportLinkFailed};
   uint32_t entry=x.metadata.entryPoint;
-  if((entry&3u)||!memory.contains(entry,4))return{BootStatus::EntryNotMapped,0,entry,0};
-  uint32_t alignedStack=stackPointer&~15u;if(alignedStack<16||!memory.contains(alignedStack-16,16))return{BootStatus::StackNotMapped,0,entry,0};
+  if((entry&3u)||!memory.contains(entry,4))return{BootStatus::EntryNotMapped,0,entry};
+  uint32_t alignedStack=stackPointer&~15u;
+  if(alignedStack<16||!memory.contains(alignedStack-16,16))return{BootStatus::StackNotMapped,0,entry};
   XexImportParser parser;auto parsed=parser.parse(path);
   uint32_t linked=0;
   if(parsed.status!=ImportParseStatus::NoImportTable){
-   if(parsed.status!=ImportParseStatus::Success)return{BootStatus::ImportTableInvalid,0,entry,0};
+   if(parsed.status!=ImportParseStatus::Success)return{BootStatus::ImportTableInvalid,0,entry};
    XexImportResolver resolver;auto resolved=resolver.resolve(parsed,memory);
-   if(resolved.status!=ImportResolveStatus::Success)return{BootStatus::ImportRecordsInvalid,0,entry,0};
+   if(resolved.status!=ImportResolveStatus::Success)return{BootStatus::ImportRecordsInvalid,0,entry};
    const size_t previousThunkCount=linker.thunkCount();
    auto linkStatus=linker.link(resolved,exports,memory);
    if(linkStatus!=ImportLinkStatus::Linked&&linkStatus!=ImportLinkStatus::NoFunctionThunks)
-    return{BootStatus::ImportLinkFailed,0,entry,0};
+    return{BootStatus::ImportLinkFailed,0,entry};
    linked=uint32_t(linker.thunkCount()-previousThunkCount);
   }
   alliance::kernel::PpcContext c{};c.pc=entry;c.gpr[1]=alignedStack;
   uint32_t id=scheduler.create(priority,c);
-  if(!id){if(linked)linker.unlink(memory);return{BootStatus::ThreadCreationFailed,0,entry,0};}
+  if(!id){if(linked)linker.unlink(memory);return{BootStatus::ThreadCreationFailed,0,entry};}
   return{BootStatus::Started,id,entry,linked};
+ }
+
+ // End-to-end supported XEX path: inspect -> extract -> map -> stack -> imports -> thread.
+ // Current extractor intentionally supports only unencrypted XEX2 with no compression
+ // or Basic zero-fill compression. PE rebasing/relocations and retail AES/LZX remain unsupported.
+ BootResult boot(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,
+                 const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16)const{
+  const auto inspected=loader_.inspect(path);
+  if(inspected.status!=XexLoadStatus::UnsupportedLayout||!inspected.metadata.hasEntryPoint)
+   return{BootStatus::InvalidXex};
+  const auto extracted=loader_.extractBaseImage(path);
+  if(extracted.status!=XexExtractStatus::Success)return{BootStatus::ExtractionFailed};
+  PeImageMapper mapper;
+  const auto mapped=mapper.map(extracted.image,inspected.metadata.loadAddress,memory);
+  if(mapped.status!=PeMapStatus::Mapped)return{BootStatus::MappingFailed};
+  if(!memory.reserve(StackBase,StackSize)){
+   memory.release(mapped.base);
+   return{BootStatus::StackNotMapped,0,mapped.entryPoint,0,mapped.base,mapped.size};
+  }
+  const uint32_t stackTop=StackBase+StackSize-16u;
+  BootResult result=bootMapped(path,memory,scheduler,stackTop,exports,linker,priority);
+  if(result.status!=BootStatus::Started){
+   memory.release(StackBase);
+   memory.release(mapped.base);
+   return result;
+  }
+  result.imageBase=mapped.base;
+  result.imageSize=mapped.size;
+  result.stackBase=StackBase;
+  return result;
  }
 };
 }
