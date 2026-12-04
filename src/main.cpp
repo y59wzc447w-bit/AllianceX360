@@ -1066,7 +1066,20 @@ public:
  }
  bool registerHandler(const std::string&library,uint16_t ordinal,Handler handler){
   if(library.empty()||!handler)return false;
-  return handlers_.emplace(key(library,ordinal),std::move(handler)).second;
+  try{return handlers_.emplace(key(library,ordinal),std::move(handler)).second;}
+  catch(...){return false;}
+ }
+ bool unregisterHandler(const std::string&library,uint16_t ordinal){
+  if(library.empty())return false;
+  return handlers_.erase(key(library,ordinal))!=0;
+ }
+ bool isImplemented(const std::string&library,uint16_t ordinal)const{
+  if(library.empty())return false;
+  return handlers_.find(key(library,ordinal))!=handlers_.end();
+ }
+ bool isThunkImplemented(uint32_t guestAddress)const{
+  auto it=bindings_.find(guestAddress);
+  return it!=bindings_.end()&&it->second.known&&isImplemented(it->second.library,it->second.ordinal);
  }
  bool hasHandler(const std::string&library,uint16_t ordinal)const{return handlers_.find(key(library,ordinal))!=handlers_.end();}
  const ImportBinding* find(uint32_t guestAddress)const{
