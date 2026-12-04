@@ -240,6 +240,37 @@ public:
  }
 };
 }
+
+// Software vertex stage and triangle setup. This is a deterministic fixed-function
+// fallback scaffold; Xbox 360 microcode shader decoding is not implied.
+namespace alliance::xenos {
+struct Vec4 {float x=0,y=0,z=0,w=1;};
+struct ScreenVertex {float x=0,y=0,z=0;uint32_t color=0xffffffff;};
+struct Viewport {float x=0,y=0,width=640,height=480,minZ=0,maxZ=1;};
+class VertexTransform {
+ static bool finite(const Vec4&v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&std::isfinite(v.w);}
+public:
+ static bool viewportTransform(const Vec4&clip,const Viewport&vp,ScreenVertex&out){
+  if(!finite(clip)||std::abs(clip.w)<1e-20f||vp.width<=0||vp.height<=0)return false;
+  float iw=1.0f/clip.w,nx=clip.x*iw,ny=clip.y*iw,nz=clip.z*iw;
+  if(!std::isfinite(nx)||!std::isfinite(ny)||!std::isfinite(nz))return false;
+  out.x=vp.x+(nx+1.0f)*0.5f*vp.width;
+  out.y=vp.y+(1.0f-ny)*0.5f*vp.height;
+  out.z=vp.minZ+nz*(vp.maxZ-vp.minZ);return true;
+ }
+ static Vec4 passthrough(const alliance::xenos::Vertex&v){return{v.x,v.y,v.z,v.w};}
+};
+struct PrimitiveAssembler {
+ static size_t triangleList(const ScreenVertex*vertices,size_t count,size_t*outIndices,size_t capacity){
+  if(!vertices||!outIndices)return 0;size_t triangles=count/3,needed=triangles*3;if(capacity<needed)return 0;
+  for(size_t i=0;i<needed;++i)outIndices[i]=i;return needed;
+ }
+ static size_t triangleStrip(const ScreenVertex*vertices,size_t count,size_t*outIndices,size_t capacity){
+  if(!vertices||!outIndices||count<3)return 0;size_t needed=(count-2)*3;if(capacity<needed)return 0;
+  size_t p=0;for(size_t i=0;i<count-2;++i){if(i&1){outIndices[p++]=i+1;outIndices[p++]=i;outIndices[p++]=i+2;}else{outIndices[p++]=i;outIndices[p++]=i+1;outIndices[p++]=i+2;}}return p;
+ }
+};
+}
 namespace alliance::gpu {
 enum class Opcode:uint8_t{SetColor,Clear,FillRect,Present,Triangle};
 struct Command{Opcode op;uint32_t a=0,b=0,c=0,d=0,e=0,f=0,g=0;};
