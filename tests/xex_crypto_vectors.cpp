@@ -1,4 +1,5 @@
 #include "../src/xex_crypto.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <iostream>
