@@ -25,7 +25,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AllianceX360-windows-x64
-          path: build/Release/AllianceX360.exe
+          path: |
+            build/Release/AllianceX360.exe
+            build/Release/AllianceDashboard.exe
           if-no-files-found: error
 
   release:
