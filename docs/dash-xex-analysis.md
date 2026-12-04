@@ -22,7 +22,7 @@ This note records metadata parsed directly from the user-supplied `dash(2).xex` 
 
 The execution-info optional header is at `0x1BCC`; its title ID field is `0xFFFE07D1`. The file-format-info optional header is at `0x1A60`; its encryption and compression fields are 16-bit big-endian values.
 
-The XEX2 file-format metadata identifies encryption type 1 and compression type 2 (Normal/LZX). The current AllianceX360 extractor supports only unencrypted images and no-compression/basic-compression layouts, so it cannot extract this image yet. The public XEX2 format reference documents the encrypted/compressed PE wrapper and optional-header layout: https://reverseengineering.wiki/index.php/Format:XEX2_(Xbox_360_executable).
+The XEX2 file-format metadata identifies encryption type 1 and compression type 2 (Normal/LZX). Its Normal-compression fields are now parsed by AllianceX360: LZX window size `0x00100000` (1 MiB), first compressed block size `0x0000F800` (63,488 bytes), and first-block SHA-1 `3aa6e91e9239bbd353b42364a83b7be1c5c43f6a`. The parser validates the window size (power of two, 32 KiB–2 MiB), nonzero first-block size, and file bounds. The current extractor still supports only unencrypted images and no-compression/basic-compression layouts, so it cannot extract this image yet. The public XEX2 format reference documents the encrypted/compressed PE wrapper and optional-header layout: https://reverseengineering.wiki/index.php/Format:XEX2_(Xbox_360_executable).
 
 ## Import-library directory
 
@@ -75,13 +75,14 @@ These names identify linked subsystem/library families; they are not proof that 
 
 ## Work required before the dashboard can boot
 
-1. Implement and test retail XEX key handling/decryption and Normal/LZX decompression as independently implemented components.
-2. Extract and validate the PE image, then map it at the guest load address.
-3. Read each import record at its guest descriptor address and decode library/type/ordinal/thunk information.
-4. Resolve actual imports against the Xbox Kernel and XAM export tables.
-5. Implement the required handlers and supporting XUI, graphics, filesystem, profile, and system services incrementally.
-6. Add regression tests for the XEX header, execution-info, import-directory bounds, and library-record decoding. Keep the proprietary executable payload out of the repository.
+1. Add an explicit crypto-provider boundary for authorized key material and XEX AES-CBC processing; never embed console secrets or assume the encrypted session key can be recovered from public header metadata alone.
+2. Implement and test the XEX Normal-compression block-chain reader and a standalone LZX decoder (window size is 1 MiB for this Dashboard file).
+3. Extract and validate the PE image, then map it at the guest load address.
+4. Read each import record at its guest descriptor address and decode library/type/ordinal/thunk information.
+5. Resolve actual imports against the Xbox Kernel and XAM export tables.
+6. Implement the required handlers and supporting XUI, graphics, filesystem, profile, and system services incrementally.
+7. Add regression tests for the XEX header, execution-info, Normal-compression metadata, import-directory bounds, and library-record decoding. Keep the proprietary executable payload out of the repository.
 
 ## Accuracy note
 
-This is static metadata analysis only. It does not establish that the current AllianceX360 runtime can execute this dashboard, and it does not claim that any of the 1,150 imports have been resolved or implemented.
+This is static metadata analysis only. The new Normal-compression parser reads and validates the window-size/first-block metadata; it is not an LZX decoder and does not decrypt the image. It does not establish that the current AllianceX360 runtime can execute this dashboard, and it does not claim that any of the 1,150 imports have been resolved or implemented.
