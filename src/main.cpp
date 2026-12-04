@@ -89,6 +89,77 @@ public:
 
 namespace alliance::runtime { enum class CpuStatus:uint8_t{Ok,UnsupportedInstruction,MemoryFault}; struct CpuResult{CpuStatus status;uint32_t instruction;}; class PpcInterpreter{ static uint32_t sx16(uint32_t x){return uint32_t(int32_t(int16_t(x)));} static bool rd(const AddressSpace&m,uint32_t a,uint32_t&v){uint8_t b[4];if(!m.read(a,b,4))return false;v=(uint32_t(b[0])<<24)|(uint32_t(b[1])<<16)|(uint32_t(b[2])<<8)|b[3];return true;} static bool wr(AddressSpace&m,uint32_t a,uint32_t v){uint8_t b[4]={uint8_t(v>>24),uint8_t(v>>16),uint8_t(v>>8),uint8_t(v)};return m.write(a,b,4);} public: CpuResult step(alliance::kernel::PpcContext&c,AddressSpace&m)const{uint32_t i;if(!rd(m,c.pc,i))return{CpuStatus::MemoryFault,0};uint32_t op=i>>26,rt=(i>>21)&31,ra=(i>>16)&31,rb=(i>>11)&31,imm=i&65535,base=ra?uint32_t(c.gpr[ra]):0,ea=base+sx16(imm),next=c.pc+4,target=next;switch(op){case 14:c.gpr[rt]=base+sx16(imm);break;case 15:c.gpr[rt]=base+(sx16(imm)<<16);break;case 24:c.gpr[ra]=uint32_t(c.gpr[rt])|imm;break;case 25:c.gpr[ra]=uint32_t(c.gpr[rt])|(imm<<16);break;case 18:{int32_t d=int32_t(i&0x03fffffc);if(d&0x02000000)d|=int32_t(0xfc000000);target=(i&2)?uint32_t(d):c.pc+uint32_t(d);if(i&1)c.lr=next;break;}case 32:{uint32_t v;if(!rd(m,ea,v))return{CpuStatus::MemoryFault,i};c.gpr[rt]=v;break;}case 36:if(!wr(m,ea,uint32_t(c.gpr[rt])))return{CpuStatus::MemoryFault,i};break;case 31:{uint32_t xo=(i>>1)&1023;if(xo==266)c.gpr[rt]=uint32_t(c.gpr[ra])+uint32_t(c.gpr[rb]);else if(xo==40)c.gpr[rt]=uint32_t(c.gpr[rb])-uint32_t(c.gpr[ra]);else if(xo==444)c.gpr[ra]=uint32_t(c.gpr[rt])|uint32_t(c.gpr[rb]);else return{CpuStatus::UnsupportedInstruction,i};break;}default:return{CpuStatus::UnsupportedInstruction,i};}c.pc=target;return{CpuStatus::Ok,i};}}; }
 
+
+// Expanded but intentionally partial PPC interpreter. Unknown opcodes fail closed.
+namespace alliance::runtime {
+class PpcCore {
+ static uint32_t sx16(uint32_t v){return uint32_t(int32_t(int16_t(v)));}
+ static bool load8(const AddressSpace&m,uint32_t a,uint8_t&v){return m.read(a,&v,1);}
+ static bool load16(const AddressSpace&m,uint32_t a,uint16_t&v){uint8_t b[2];if(!m.read(a,b,2))return false;v=uint16_t((uint16_t(b[0])<<8)|b[1]);return true;}
+ static bool store8(AddressSpace&m,uint32_t a,uint8_t v){return m.write(a,&v,1);}
+ static bool store16(AddressSpace&m,uint32_t a,uint16_t v){uint8_t b[2]={uint8_t(v>>8),uint8_t(v)};return m.write(a,b,2);}
+ static bool fetch(const AddressSpace&m,uint32_t a,uint32_t&v){uint8_t b[4];if(!m.read(a,b,4))return false;v=(uint32_t(b[0])<<24)|(uint32_t(b[1])<<16)|(uint32_t(b[2])<<8)|b[3];return true;}
+ static bool store32(AddressSpace&m,uint32_t a,uint32_t v){uint8_t b[4]={uint8_t(v>>24),uint8_t(v>>16),uint8_t(v>>8),uint8_t(v)};return m.write(a,b,4);}
+ static bool branchCond(alliance::kernel::PpcContext&c,uint32_t bo,uint32_t bi){bool ctr=true,cond=true;if(!(bo&4)){c.ctr-=1;ctr=((c.ctr!=0)^bool(bo&2));}if(!(bo&16)){bool bit=((c.cr>>(31-bi))&1)!=0;cond=(bit==bool(bo&8));}return ctr&&cond;}
+public:
+ CpuResult step(alliance::kernel::PpcContext&c,AddressSpace&m)const{
+  uint32_t ins;if(!fetch(m,c.pc,ins))return{CpuStatus::MemoryFault,0};
+  uint32_t op=ins>>26,rt=(ins>>21)&31,ra=(ins>>16)&31,rb=(ins>>11)&31,imm=ins&0xffff,rs=rt;
+  uint32_t base=ra?uint32_t(c.gpr[ra]):0,ea=base+sx16(imm),pc=c.pc,next=pc+4,target=next;
+  switch(op){
+  case 14:c.gpr[rt]=base+sx16(imm);break;
+  case 15:c.gpr[rt]=base+(sx16(imm)<<16);break;
+  case 24:c.gpr[ra]=uint32_t(c.gpr[rs])|imm;break;
+  case 25:c.gpr[ra]=uint32_t(c.gpr[rs])|(imm<<16);break;
+  case 26:c.gpr[ra]=uint32_t(c.gpr[rs])^(imm<<16);break;
+  case 27:c.gpr[ra]=uint32_t(c.gpr[rs])^imm;break;
+  case 18:{int32_t d=int32_t(ins&0x03fffffc);if(d&0x02000000)d|=int32_t(0xfc000000);target=(ins&2)?uint32_t(d):pc+uint32_t(d);if(ins&1)c.lr=next;break;}
+  case 16:{int32_t d=int16_t(ins&0xfffc);if(branchCond(c,(ins>>21)&31,(ins>>16)&31)){target=(ins&2)?uint32_t(d):pc+uint32_t(d);if(ins&1)c.lr=next;}break;}
+  case 32:{uint32_t v;if(!fetch(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=v;break;}
+  case 34:{uint8_t v;if(!load8(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=v;break;}
+  case 40:{uint16_t v;if(!load16(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=v;break;}
+  case 42:{uint16_t v;if(!load16(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=uint32_t(int32_t(int16_t(v)));break;}
+  case 36:if(!store32(m,ea,uint32_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
+  case 38:if(!store8(m,ea,uint8_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
+  case 44:if(!store16(m,ea,uint16_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
+  case 31:{uint32_t xo=(ins>>1)&1023;switch(xo){
+   case 266:c.gpr[rt]=uint32_t(c.gpr[ra])+uint32_t(c.gpr[rb]);break; // add
+   case 40:c.gpr[rt]=uint32_t(c.gpr[rb])-uint32_t(c.gpr[ra]);break; // subf
+   case 444:c.gpr[ra]=uint32_t(c.gpr[rt])|uint32_t(c.gpr[rb]);break; // or
+   case 28:c.gpr[ra]=uint32_t(c.gpr[rt])&uint32_t(c.gpr[rb]);break; // and
+   case 316:c.gpr[ra]=uint32_t(c.gpr[rt])^uint32_t(c.gpr[rb]);break; // xor
+   case 24:c.gpr[ra]=uint32_t(c.gpr[rt])<<(c.gpr[rb]&31);break; // slw
+   case 536:c.gpr[ra]=uint32_t(c.gpr[rt])>>(c.gpr[rb]&31);break; // srw
+   case 19:target=uint32_t(c.lr)&~3u;if(ins&1)c.lr=next;break; // bclr
+   case 528:target=uint32_t(c.ctr)&~3u;if(ins&1)c.lr=next;break; // bcctr (BO validity is caller/test responsibility)
+   default:return{CpuStatus::UnsupportedInstruction,ins};}break;}
+  default:return{CpuStatus::UnsupportedInstruction,ins};
+  }
+  c.pc=target;return{CpuStatus::Ok,ins};
+ }
+};
+}
+
+// Xbox 360 GPU is not emulated here: this deterministic software command processor
+// is a testable abstraction for render-state and framebuffer plumbing.
+namespace alliance::gpu {
+enum class Opcode:uint8_t{SetColor,Clear,FillRect,Present};
+struct Command{Opcode op;uint32_t a=0,b=0,c=0,d=0;};
+class SoftwareDevice{
+ uint32_t width_,height_;std::vector<uint32_t> pixels_;std::vector<Command> queue_;uint32_t color_=0xffeeeeee;uint64_t frames_=0;
+public:
+ SoftwareDevice(uint32_t w,uint32_t h):width_(w),height_(h){if(w&&h&&uint64_t(w)*h<=16*1024*1024)pixels_.assign(size_t(w)*h,0xff000000);else width_=height_=0;}
+ bool submit(Command cmd){if(queue_.size()>=65536||!width_||!height_)return false;try{queue_.push_back(cmd);}catch(...){return false;}return true;}
+ size_t execute(size_t budget=4096){size_t done=0;while(done<budget&&!queue_.empty()){Command q=queue_.front();queue_.erase(queue_.begin());++done;switch(q.op){
+  case Opcode::SetColor:color_=q.a;break;
+  case Opcode::Clear:std::fill(pixels_.begin(),pixels_.end(),q.a);break;
+  case Opcode::FillRect:{uint64_t x0=q.a,y0=q.b,x1=std::min<uint64_t>(width_,x0+q.c),y1=std::min<uint64_t>(height_,y0+q.d);x0=std::min<uint64_t>(x0,width_);y0=std::min<uint64_t>(y0,height_);for(uint64_t y=y0;y<y1;++y)std::fill(pixels_.begin()+y*width_+x0,pixels_.begin()+y*width_+x1,color_);break;}
+  case Opcode::Present:++frames_;break;
+ }}return done;}
+ const uint32_t* framebuffer()const{return pixels_.data();}uint32_t width()const{return width_;}uint32_t height()const{return height_;}uint64_t presentedFrames()const{return frames_;}size_t pending()const{return queue_.size();}
+};
+}
+
 enum { ID_MODE_BLADES=101, ID_MODE_NXE=102, ID_MODE_METRO=103, ID_ADD=104, ID_LAUNCH=105, ID_LIST=106, ID_REMOVE=107, ID_RUNTIME=108 };
 static HWND gList=nullptr,gStatus=nullptr;
 static std::wstring gMode=L"Metro";
