@@ -20,8 +20,11 @@ int main(){
     check(s.suspend(t),"suspend waiting thread");
     check(s.resume(t),"resume waiting thread");
     check(s.thread(t)->state==ThreadState::Waiting,"resume restores waiting state");
-    check(s.signal(e),"signal event");
-    check(s.thread(t)->state==ThreadState::Ready,"event wakes waiter");
+    check(s.suspend(t),"suspend waiter a second time");
+    check(s.signal(e),"signal event while waiter is suspended");
+    check(s.thread(t)->state==ThreadState::Suspended,"signaled suspended waiter remains suspended");
+    check(s.resume(t),"resume signaled waiter");
+    check(s.thread(t)->state==ThreadState::Ready,"signaled waiter becomes ready on resume");
     check(s.wait(e,t),"manual-reset event remains signaled");
     check(s.resetEvent(e),"reset event");
     check(!s.wait(e,t),"reset event blocks again without timeout");
