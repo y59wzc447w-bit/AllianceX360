@@ -1023,7 +1023,8 @@ public:
   std::vector<ImportBinding> pending;
   try{
    for(const auto&lib:imports.libraries)for(const auto&imp:lib.imports){
-    if(!imp.isFunction||!imp.thunkAddress)return ImportLinkStatus::UnsupportedDataImports;
+    if(!imp.isFunction)return ImportLinkStatus::UnsupportedDataImports;
+    if(!imp.thunkAddress||(imp.thunkAddress&3u)!=0u)return ImportLinkStatus::InvalidImportRecords;
     const auto*e=exports.resolve(lib.name,imp.ordinal);
     if(e&&e->isVariable)return ImportLinkStatus::InvalidImportRecords;
     if(!memory.contains(imp.thunkAddress,4))return ImportLinkStatus::AddressNotMapped;
