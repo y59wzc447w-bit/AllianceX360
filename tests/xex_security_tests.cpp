@@ -1,4 +1,6 @@
 #include "../src/xex_normal.hpp"
+#include "../src/xex_lzx.hpp"
+#include <utility>
 #include <array>
 #include <cstdint>
 #include <iostream>
@@ -202,6 +204,66 @@ int main() {
           firstBlockHash)) {
     std::cerr << "XEX Normal block-chain corruption rejection failed\n";
     return 13;
+  }
+
+  // Build LZX bitstreams in MSB-first order inside little-endian 16-bit words.
+  auto makeLzxBits = [](const std::vector<std::pair<uint32_t, uint32_t>>& fields) {
+    std::vector<uint8_t> bytes;
+    uint16_t word = 0;
+    uint32_t used = 0;
+    for (const auto& field : fields) {
+      const uint32_t value = field.first;
+      const uint32_t count = field.second;
+      for (uint32_t bit = 0; bit < count; ++bit) {
+        word = static_cast<uint16_t>(
+            (word << 1) | ((value >> (count - bit - 1)) & 1u));
+        if (++used == 16) {
+          bytes.push_back(static_cast<uint8_t>(word));
+          bytes.push_back(static_cast<uint8_t>(word >> 8));
+          word = 0;
+          used = 0;
+        }
+      }
+    }
+    if (used) {
+      word = static_cast<uint16_t>(word << (16 - used));
+      bytes.push_back(static_cast<uint8_t>(word));
+      bytes.push_back(static_cast<uint8_t>(word >> 8));
+    }
+    return bytes;
+  };
+
+  const auto lzxVerbatim = makeLzxBits({
+      {0, 1}, {1, 3}, {1, 16}, {0x23, 8}});
+  alliance::runtime::LzxStreamHeader lzxHeader{};
+  if (!alliance::runtime::ParseLzxStreamHeader(lzxVerbatim, lzxHeader) ||
+      lzxHeader.hasIntelTransform || lzxHeader.firstBlockType != 1 ||
+      lzxHeader.firstBlockLength != 0x123) {
+    std::cerr << "LZX verbatim stream-header parsing failed\n";
+    return 16;
+  }
+
+  const auto lzxIntel = makeLzxBits({
+      {1, 1}, {0x1234, 16}, {0x5678, 16}, {3, 3}, {1, 16}, {0, 8}});
+  if (!alliance::runtime::ParseLzxStreamHeader(lzxIntel, lzxHeader) ||
+      !lzxHeader.hasIntelTransform ||
+      lzxHeader.intelFileSize != 0x12345678 ||
+      lzxHeader.firstBlockType != 3 ||
+      lzxHeader.firstBlockLength != 0x100) {
+    std::cerr << "LZX Intel-transform header parsing failed\n";
+    return 17;
+  }
+
+  const auto lzxInvalidType = makeLzxBits({
+      {0, 1}, {7, 3}, {0, 16}, {1, 8}});
+  if (alliance::runtime::ParseLzxStreamHeader(lzxInvalidType, lzxHeader)) {
+    std::cerr << "LZX invalid block-type rejection failed\n";
+    return 18;
+  }
+  if (alliance::runtime::ParseLzxStreamHeader(
+          std::vector<uint8_t>{0x00}, lzxHeader)) {
+    std::cerr << "LZX truncated-header rejection failed\n";
+    return 19;
   }
 
   std::cout << "XEX page-descriptor and Normal block-chain tests passed\n";
