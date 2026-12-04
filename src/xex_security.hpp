@@ -140,11 +140,16 @@ inline bool VerifyXexPageDescriptorChain(
 // Verifies the hash-linked container blocks used by XEX2 Normal/LZX
 // compression. The caller must pass the already-decrypted image stream and
 // the first block's size/hash from FILE_FORMAT_INFO. This validates framing
-// and integrity only; it does not decompress the LZX payload.
+// and integrity only; it does not decompress the LZX payload. If supplied,
+// consumedBytes receives the end of the verified chain; trailing container
+// padding is left to the caller to validate according to its file context.
 inline bool VerifyXexNormalBlockChain(
     const std::vector<uint8_t>& decryptedData,
     uint32_t firstBlockSize,
-    const std::array<uint8_t, 20>& firstBlockHash) {
+    const std::array<uint8_t, 20>& firstBlockHash,
+    size_t* consumedBytes = nullptr) {
+  if (consumedBytes)
+    *consumedBytes = 0;
   if (decryptedData.empty() || firstBlockSize < 26)
     return false;
 
@@ -192,8 +197,11 @@ inline bool VerifyXexNormalBlockChain(
       return false;
 
     offset = blockEnd;
-    if (!nextBlockSize)
-      return offset == decryptedData.size();
+    if (!nextBlockSize) {
+      if (consumedBytes)
+        *consumedBytes = offset;
+      return true;
+    }
 
     if (nextBlockSize < 26 || offset >= decryptedData.size() ||
         nextBlockSize > decryptedData.size() - offset)
