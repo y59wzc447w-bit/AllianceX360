@@ -132,6 +132,10 @@ public:
   case 36:if(!store32(m,ea,uint32_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
   case 38:if(!store8(m,ea,uint8_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
   case 44:if(!store16(m,ea,uint16_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
+  case 48:{uint32_t raw;if(!fetch(m,ea,raw))return{CpuStatus::MemoryFault,ins};float f;std::memcpy(&f,&raw,4);c.fpr[rt]=double(f);break;}
+  case 50:{uint8_t b[8];if(!m.read(ea,b,8))return{CpuStatus::MemoryFault,ins};uint64_t raw=0;for(uint8_t v:b)raw=(raw<<8)|v;std::memcpy(&c.fpr[rt],&raw,8);break;}
+  case 52:{float f=float(c.fpr[rt]);uint32_t raw;std::memcpy(&raw,&f,4);if(!store32(m,ea,raw))return{CpuStatus::MemoryFault,ins};break;}
+  case 54:{uint64_t raw;std::memcpy(&raw,&c.fpr[rt],8);uint8_t b[8];for(int j=7;j>=0;--j){b[j]=uint8_t(raw);raw>>=8;}if(!m.write(ea,b,8))return{CpuStatus::MemoryFault,ins};break;}
   case 59:case 63:{unsigned xo=(ins>>1)&31;unsigned frt=(ins>>21)&31,fra=(ins>>16)&31,frb=(ins>>11)&31,frc=(ins>>6)&31;double a=c.fpr[fra],b=c.fpr[frb],v=0;switch(xo){case 18:v=a/b;break;case 20:v=a-b;break;case 21:v=a+b;break;case 25:v=a*c.fpr[frc];break;case 12:v=double(float(a));break;default:return{CpuStatus::UnsupportedInstruction,ins};}if(op==59)v=double(float(v));c.fpr[frt]=v;if(ins&1){uint32_t nib=(std::isnan(v)?1u:(v<0?8u:(v>0?4u:2u)));c.cr=(c.cr&0x0fffffff)|(nib<<28);}break;}
   case 31:{uint32_t xo=(ins>>1)&1023;switch(xo){
    case 266:c.gpr[rt]=uint32_t(c.gpr[ra])+uint32_t(c.gpr[rb]);break; // add
@@ -154,8 +158,8 @@ public:
 // Xbox 360 GPU is not emulated here: this deterministic software command processor
 // is a testable abstraction for render-state and framebuffer plumbing.
 namespace alliance::gpu {
-enum class Opcode:uint8_t{SetColor,Clear,FillRect,Present};
-struct Command{Opcode op;uint32_t a=0,b=0,c=0,d=0;};
+enum class Opcode:uint8_t{SetColor,Clear,FillRect,Present,Triangle};
+struct Command{Opcode op;uint32_t a=0,b=0,c=0,d=0,e=0,f=0,g=0;};
 class SoftwareDevice{
  uint32_t width_,height_;std::vector<uint32_t> pixels_;std::deque<Command> queue_;uint32_t color_=0xffeeeeee;uint64_t frames_=0;
 public:
