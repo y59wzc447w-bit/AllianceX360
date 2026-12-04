@@ -11,6 +11,22 @@ static void putBe32(std::vector<uint8_t>& out, size_t at, uint32_t value) {
   out[at + 3] = uint8_t(value);
 }
 
+static std::array<uint8_t, 20> hashPageAndDescriptor(
+    const std::vector<uint8_t>& page, uint32_t pageCount, uint32_t pageSize,
+    uint32_t sectionType, const std::array<uint8_t, 20>& nextHash) {
+  std::vector<uint8_t> input = page;
+  input.resize(static_cast<size_t>(pageCount) * pageSize, 0);
+  const uint32_t info = (pageCount << 4) | (sectionType & 0xF);
+  input.push_back(uint8_t(info >> 24));
+  input.push_back(uint8_t(info >> 16));
+  input.push_back(uint8_t(info >> 8));
+  input.push_back(uint8_t(info));
+  input.insert(input.end(), nextHash.begin(), nextHash.end());
+  std::array<uint8_t, 20> digest{};
+  alliance::runtime::ComputeSha1(input.data(), input.size(), digest);
+  return digest;
+}
+
 int main() {
   std::vector<uint8_t> raw(48, 0);
   // 3 code pages followed by 2 data pages; preserve an opaque SHA-1 payload.
@@ -57,6 +73,53 @@ int main() {
     return 4;
   }
 
-  std::cout << "XEX page-descriptor tests passed\n";
+  // Build a two-descriptor chain from the end backwards, then verify it.
+  constexpr uint32_t pageSize = 0x1000;
+  std::vector<uint8_t> image(pageSize * 2);
+  for (size_t i = 0; i < image.size(); ++i)
+    image[i] = static_cast<uint8_t>((i * 13u + 7u) & 0xFFu);
+  std::vector<alliance::runtime::XexPageDescriptor> chain(2);
+  chain[0].pageCount = 1;
+  chain[0].sectionType = 1;
+  chain[1].pageCount = 1;
+  chain[1].sectionType = 2;
+  chain[1].hash.fill(0);  // Terminal descriptor hash is not consumed.
+  const std::vector<uint8_t> secondPage(image.begin() + pageSize, image.end());
+  const std::vector<uint8_t> firstPage(image.begin(), image.begin() + pageSize);
+  chain[0].hash = hashPageAndDescriptor(secondPage, 1, pageSize, 2, chain[1].hash);
+  const auto imageHash =
+      hashPageAndDescriptor(firstPage, 1, pageSize, 1, chain[0].hash);
+
+  if (!alliance::runtime::VerifyXexPageDescriptorChain(
+          image, chain, imageHash, pageSize)) {
+    std::cerr << "XEX page-descriptor SHA-1 chain acceptance failed\n";
+    return 5;
+  }
+  image[pageSize + 17] ^= 0x80;
+  if (alliance::runtime::VerifyXexPageDescriptorChain(
+          image, chain, imageHash, pageSize)) {
+    std::cerr << "XEX page-descriptor SHA-1 corruption rejection failed\n";
+    return 6;
+  }
+
+  // A short final page is zero-padded to the descriptor's declared size.
+  std::vector<uint8_t> shortImage(pageSize + 23, 0x5A);
+  std::vector<alliance::runtime::XexPageDescriptor> shortChain(1);
+  shortChain[0].pageCount = 2;
+  shortChain[0].sectionType = 3;
+  const auto shortHash = hashPageAndDescriptor(
+      shortImage, 2, pageSize, 3, shortChain[0].hash);
+  if (!alliance::runtime::VerifyXexPageDescriptorChain(
+          shortImage, shortChain, shortHash, pageSize)) {
+    std::cerr << "XEX final-page zero-padding test failed\n";
+    return 7;
+  }
+  if (alliance::runtime::VerifyXexPageDescriptorChain(
+          shortImage, shortChain, shortHash, 0x2000)) {
+    std::cerr << "XEX invalid page-size rejection failed\n";
+    return 8;
+  }
+
+  std::cout << "XEX page-descriptor parsing and SHA-1 chain tests passed\n";
   return 0;
 }
