@@ -90,6 +90,45 @@ public:
 };
 }
 
+
+namespace alliance::kernel {
+// Small, explicit syscall boundary for the in-development guest kernel.
+// Numeric IDs are project-local, not Xbox 360 ABI-compatible yet.
+enum class Syscall:uint32_t { QueryVersion=0,CreateThread=1,SuspendThread=2,ResumeThread=3,TerminateThread=4,CopyGuestMemory=5,QueryThreadCount=6 };
+enum class SysStatus:uint32_t { Success=0,InvalidCall=1,InvalidArgument=2,NotFound=3,MemoryFault=4,LimitExceeded=5 };
+struct SysResult { SysStatus status=SysStatus::InvalidCall;uint64_t value=0; };
+class KernelApi {
+ alliance::runtime::AddressSpace& memory_;
+ Scheduler& scheduler_;
+ static constexpr uint32_t MaxCopy=1u<<20;
+public:
+ KernelApi(alliance::runtime::AddressSpace& m,Scheduler& s):memory_(m),scheduler_(s){}
+ SysResult dispatch(Syscall call,const std::array<uint64_t,4>& a){
+  switch(call){
+   case Syscall::QueryVersion:return{SysStatus::Success,0x00010000u}; // project runtime 1.0
+   case Syscall::CreateThread:{
+    PpcContext c{};c.pc=uint32_t(a[1]);c.gpr[1]=a[2];
+    uint32_t id=scheduler_.create(uint32_t(a[0]),c);
+    return id?SysResult{SysStatus::Success,id}:SysResult{SysStatus::LimitExceeded,0};
+   }
+   case Syscall::SuspendThread:return scheduler_.suspend(uint32_t(a[0]))?SysResult{SysStatus::Success,0}:SysResult{SysStatus::NotFound,0};
+   case Syscall::ResumeThread:return scheduler_.resume(uint32_t(a[0]))?SysResult{SysStatus::Success,0}:SysResult{SysStatus::NotFound,0};
+   case Syscall::TerminateThread:return scheduler_.terminate(uint32_t(a[0]))?SysResult{SysStatus::Success,0}:SysResult{SysStatus::NotFound,0};
+   case Syscall::QueryThreadCount:return{SysStatus::Success,scheduler_.count()};
+   case Syscall::CopyGuestMemory:{
+    uint32_t dst=uint32_t(a[0]),src=uint32_t(a[1]),len=uint32_t(a[2]);
+    if(!len||len>MaxCopy)return{SysStatus::InvalidArgument,0};
+    std::vector<uint8_t> tmp;try{tmp.resize(len);}catch(...){return{SysStatus::LimitExceeded,0};}
+    if(!memory_.read(src,tmp.data(),len))return{SysStatus::MemoryFault,0};
+    if(!memory_.write(dst,tmp.data(),len))return{SysStatus::MemoryFault,0};
+    return{SysStatus::Success,len};
+   }
+  }
+  return{SysStatus::InvalidCall,0};
+ }
+};
+}
+
 namespace alliance::runtime { enum class CpuStatus:uint8_t{Ok,UnsupportedInstruction,MemoryFault}; struct CpuResult{CpuStatus status;uint32_t instruction;}; class PpcInterpreter{ static uint32_t sx16(uint32_t x){return uint32_t(int32_t(int16_t(x)));} static bool rd(const AddressSpace&m,uint32_t a,uint32_t&v){uint8_t b[4];if(!m.read(a,b,4))return false;v=(uint32_t(b[0])<<24)|(uint32_t(b[1])<<16)|(uint32_t(b[2])<<8)|b[3];return true;} static bool wr(AddressSpace&m,uint32_t a,uint32_t v){uint8_t b[4]={uint8_t(v>>24),uint8_t(v>>16),uint8_t(v>>8),uint8_t(v)};return m.write(a,b,4);} public: CpuResult step(alliance::kernel::PpcContext&c,AddressSpace&m)const{uint32_t i;if(!rd(m,c.pc,i))return{CpuStatus::MemoryFault,0};uint32_t op=i>>26,rt=(i>>21)&31,ra=(i>>16)&31,rb=(i>>11)&31,imm=i&65535,base=ra?uint32_t(c.gpr[ra]):0,ea=base+sx16(imm),next=c.pc+4,target=next;switch(op){case 14:c.gpr[rt]=base+sx16(imm);break;case 15:c.gpr[rt]=base+(sx16(imm)<<16);break;case 24:c.gpr[ra]=uint32_t(c.gpr[rt])|imm;break;case 25:c.gpr[ra]=uint32_t(c.gpr[rt])|(imm<<16);break;case 18:{int32_t d=int32_t(i&0x03fffffc);if(d&0x02000000)d|=int32_t(0xfc000000);target=(i&2)?uint32_t(d):c.pc+uint32_t(d);if(i&1)c.lr=next;break;}case 32:{uint32_t v;if(!rd(m,ea,v))return{CpuStatus::MemoryFault,i};c.gpr[rt]=v;break;}case 36:if(!wr(m,ea,uint32_t(c.gpr[rt])))return{CpuStatus::MemoryFault,i};break;case 31:{uint32_t xo=(i>>1)&1023;if(xo==266)c.gpr[rt]=uint32_t(c.gpr[ra])+uint32_t(c.gpr[rb]);else if(xo==40)c.gpr[rt]=uint32_t(c.gpr[rb])-uint32_t(c.gpr[ra]);else if(xo==444)c.gpr[ra]=uint32_t(c.gpr[rt])|uint32_t(c.gpr[rb]);else return{CpuStatus::UnsupportedInstruction,i};break;}default:return{CpuStatus::UnsupportedInstruction,i};}c.pc=target;return{CpuStatus::Ok,i};}}; }
 
 
