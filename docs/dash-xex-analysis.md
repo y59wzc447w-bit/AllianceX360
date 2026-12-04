@@ -100,3 +100,5 @@ The in-development scheduler now preserves a thread's prior state when it is sus
 ## Scheduler module and regression coverage
 
 The guest scheduler has been extracted to `src/kernel_scheduler.hpp`, making its thread and synchronization primitives independently includable. `tests/kernel_scheduler_tests.cpp` covers priority selection and round-robin scheduling, manual-reset event behavior, semaphore wake-up, suspension/resumption of a pending wait, mutex ownership transfer on release and owner termination, and wait timeout handling. A thread already in `Waiting` cannot enqueue a second wait; beginning a new wait clears a stale timeout result. These tests exercise AllianceX360's current project-local scheduler model and do not establish Xbox 360 kernel ABI compatibility.
+
+Suspended threads that are waiting remain suspended when their event/semaphore/mutex condition completes; the wait is marked complete and the thread becomes ready only after `resume`. Wait timeouts and object closure also complete suspended waits without accidentally running the suspended thread.
