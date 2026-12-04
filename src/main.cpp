@@ -903,6 +903,7 @@ public:
   if(library.empty()||!handler)return false;
   return handlers_.emplace(key(library,ordinal),std::move(handler)).second;
  }
+ bool hasHandler(const std::string&library,uint16_t ordinal)const{return handlers_.find(key(library,ordinal))!=handlers_.end();}
  const ImportBinding* find(uint32_t guestAddress)const{
   auto it=bindings_.find(guestAddress);return it==bindings_.end()?nullptr:&it->second;
  }
@@ -920,7 +921,7 @@ public:
 // the first argument/result) and guest big-endian memory; unsupported APIs
 // remain unregistered and therefore fail closed in the import dispatcher.
 static bool RegisterCoreXboxKernelHandlers(GuestImportLinker&linker,alliance::kernel::Scheduler&scheduler){
- const bool queryTime=linker.registerHandler("xboxkrnl.exe",0x0084,
+ const bool queryTime=linker.hasHandler("xboxkrnl.exe",0x0084)||linker.registerHandler("xboxkrnl.exe",0x0084,
   [](alliance::kernel::PpcContext&context,AddressSpace&memory){
    const uint32_t destination=static_cast<uint32_t>(context.gpr[3]);
    using namespace std::chrono;
@@ -935,7 +936,7 @@ static bool RegisterCoreXboxKernelHandlers(GuestImportLinker&linker,alliance::ke
     static_cast<uint8_t>(ticks>>8),static_cast<uint8_t>(ticks)};
    return destination!=0&&memory.write(destination,bytes,sizeof bytes);
   });
- const bool closeHandle=linker.registerHandler("xboxkrnl.exe",0x00cf,
+ const bool closeHandle=linker.hasHandler("xboxkrnl.exe",0x00cf)||linker.registerHandler("xboxkrnl.exe",0x00cf,
   [&scheduler](alliance::kernel::PpcContext&context,AddressSpace&){
    const uint32_t handle=static_cast<uint32_t>(context.gpr[3]);
    context.gpr[3]=scheduler.closeObject(handle)?0ull:0xC0000008ull; // STATUS_INVALID_HANDLE
@@ -1014,6 +1015,7 @@ class XexBootManager{
 public:
  BootResult bootMapped(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,uint32_t stackPointer,const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16)const{
   auto x=loader_.inspect(path);if(!x.metadata.hasEntryPoint)return{BootStatus::InvalidXex,0,0,0};
+  if(!RegisterCoreXboxKernelHandlers(linker,scheduler))return{BootStatus::ImportLinkFailed,0,0,0};
   uint32_t entry=x.metadata.entryPoint;
   if((entry&3u)||!memory.contains(entry,4))return{BootStatus::EntryNotMapped,0,entry,0};
   uint32_t alignedStack=stackPointer&~15u;if(alignedStack<16||!memory.contains(alignedStack-16,16))return{BootStatus::StackNotMapped,0,entry,0};
