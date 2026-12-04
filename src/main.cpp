@@ -11,6 +11,7 @@
 #include <fstream>
 #include <cstdint>
 #include <array>
+#include <deque>
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
@@ -94,6 +95,9 @@ namespace alliance::runtime { enum class CpuStatus:uint8_t{Ok,UnsupportedInstruc
 namespace alliance::runtime {
 class PpcCore {
  static uint32_t sx16(uint32_t v){return uint32_t(int32_t(int16_t(v)));}
+ static uint32_t rotl32(uint32_t v,unsigned n){n&=31;return n?(v<<n)|(v>>(32-n)):v;}
+ static uint32_t mask32(unsigned mb,unsigned me){uint32_t m=0;for(unsigned b=0;b<32;++b){bool inside=(mb<=me)?(b>=mb&&b<=me):(b>=mb||b<=me);if(inside)m|=uint32_t(1)<<(31-b);}return m;}
+ static void setCrField(alliance::kernel::PpcContext&c,unsigned bf,int32_t lhs,int32_t rhs){uint32_t nibble=lhs<rhs?8u:(lhs>rhs?4u:2u);if(c.xer&0x80000000u)nibble|=1u;unsigned shift=28-((bf&7u)*4);c.cr=(c.cr&~(0xfu<<shift))|(nibble<<shift);}
  static bool load8(const AddressSpace&m,uint32_t a,uint8_t&v){return m.read(a,&v,1);}
  static bool load16(const AddressSpace&m,uint32_t a,uint16_t&v){uint8_t b[2];if(!m.read(a,b,2))return false;v=uint16_t((uint16_t(b[0])<<8)|b[1]);return true;}
  static bool store8(AddressSpace&m,uint32_t a,uint8_t v){return m.write(a,&v,1);}
@@ -107,12 +111,17 @@ public:
   uint32_t op=ins>>26,rt=(ins>>21)&31,ra=(ins>>16)&31,rb=(ins>>11)&31,imm=ins&0xffff,rs=rt;
   uint32_t base=ra?uint32_t(c.gpr[ra]):0,ea=base+sx16(imm),pc=c.pc,next=pc+4,target=next;
   switch(op){
+  case 10:{uint32_t bf=(ins>>23)&7;uint32_t lhs=uint32_t(c.gpr[ra]);uint32_t rhs=imm;uint32_t nibble=lhs<rhs?8u:(lhs>rhs?4u:2u);if(c.xer&0x80000000u)nibble|=1u;unsigned sh=28-bf*4;c.cr=(c.cr&~(0xfu<<sh))|(nibble<<sh);break;}
+  case 11:{uint32_t bf=(ins>>23)&7;setCrField(c,bf,int32_t(uint32_t(c.gpr[ra])),int32_t(sx16(imm)));break;}
   case 14:c.gpr[rt]=base+sx16(imm);break;
   case 15:c.gpr[rt]=base+(sx16(imm)<<16);break;
   case 24:c.gpr[ra]=uint32_t(c.gpr[rs])|imm;break;
   case 25:c.gpr[ra]=uint32_t(c.gpr[rs])|(imm<<16);break;
   case 26:c.gpr[ra]=uint32_t(c.gpr[rs])^(imm<<16);break;
   case 27:c.gpr[ra]=uint32_t(c.gpr[rs])^imm;break;
+  case 20:{unsigned sh=(ins>>11)&31,mb=(ins>>6)&31,me=(ins>>1)&31;uint32_t mask=mask32(mb,me),rot=rotl32(uint32_t(c.gpr[rs]),sh);c.gpr[ra]=(uint32_t(c.gpr[ra])&~mask)|(rot&mask);break;}
+  case 21:{unsigned sh=(ins>>11)&31,mb=(ins>>6)&31,me=(ins>>1)&31; c.gpr[ra]=rotl32(uint32_t(c.gpr[rs]),sh)&mask32(mb,me);break;}
+  case 23:{unsigned sh=uint32_t(c.gpr[rb])&31,mb=(ins>>6)&31,me=(ins>>1)&31;c.gpr[ra]=rotl32(uint32_t(c.gpr[rs]),sh)&mask32(mb,me);break;}
   case 18:{int32_t d=int32_t(ins&0x03fffffc);if(d&0x02000000)d|=int32_t(0xfc000000);target=(ins&2)?uint32_t(d):pc+uint32_t(d);if(ins&1)c.lr=next;break;}
   case 16:{int32_t d=int16_t(ins&0xfffc);if(branchCond(c,(ins>>21)&31,(ins>>16)&31)){target=(ins&2)?uint32_t(d):pc+uint32_t(d);if(ins&1)c.lr=next;}break;}
   case 32:{uint32_t v;if(!fetch(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=v;break;}
@@ -146,11 +155,11 @@ namespace alliance::gpu {
 enum class Opcode:uint8_t{SetColor,Clear,FillRect,Present};
 struct Command{Opcode op;uint32_t a=0,b=0,c=0,d=0;};
 class SoftwareDevice{
- uint32_t width_,height_;std::vector<uint32_t> pixels_;std::vector<Command> queue_;uint32_t color_=0xffeeeeee;uint64_t frames_=0;
+ uint32_t width_,height_;std::vector<uint32_t> pixels_;std::deque<Command> queue_;uint32_t color_=0xffeeeeee;uint64_t frames_=0;
 public:
  SoftwareDevice(uint32_t w,uint32_t h):width_(w),height_(h){if(w&&h&&uint64_t(w)*h<=16*1024*1024)pixels_.assign(size_t(w)*h,0xff000000);else width_=height_=0;}
  bool submit(Command cmd){if(queue_.size()>=65536||!width_||!height_)return false;try{queue_.push_back(cmd);}catch(...){return false;}return true;}
- size_t execute(size_t budget=4096){size_t done=0;while(done<budget&&!queue_.empty()){Command q=queue_.front();queue_.erase(queue_.begin());++done;switch(q.op){
+ size_t execute(size_t budget=4096){size_t done=0;while(done<budget&&!queue_.empty()){Command q=queue_.front();queue_.pop_front();++done;switch(q.op){
   case Opcode::SetColor:color_=q.a;break;
   case Opcode::Clear:std::fill(pixels_.begin(),pixels_.end(),q.a);break;
   case Opcode::FillRect:{uint64_t x0=q.a,y0=q.b,x1=std::min<uint64_t>(width_,x0+q.c),y1=std::min<uint64_t>(height_,y0+q.d);x0=std::min<uint64_t>(x0,width_);y0=std::min<uint64_t>(y0,height_);for(uint64_t y=y0;y<y1;++y)std::fill(pixels_.begin()+y*width_+x0,pixels_.begin()+y*width_+x1,color_);break;}
