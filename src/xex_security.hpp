@@ -1,8 +1,11 @@
 #pragma once
 
+#include "xex_sha1.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace alliance::runtime {
@@ -14,8 +17,7 @@ struct XexPageDescriptor {
 };
 
 // Parses the fixed 24-byte big-endian XEX2 security page-descriptor records.
-// Unknown section types are preserved. This validates record structure only;
-// it does not authenticate the SHA-1 chain against the image payload.
+// Unknown section types are preserved. This validates record structure only.
 inline bool ParseXexPageDescriptors(
     const std::vector<uint8_t>& bytes, uint32_t count,
     std::vector<XexPageDescriptor>& descriptors,
@@ -57,6 +59,80 @@ inline bool ParseXexPageDescriptors(
     return false;
   }
   return true;
+}
+
+// Verifies the hypervisor-style SHA-1 chain over the decompressed PE image.
+// For each descriptor: SHA1(page bytes, zero-padded to its declared page
+// length, followed by the exact 24-byte descriptor) must equal the current
+// expected digest. The descriptor's stored hash becomes the next expected
+// digest. pageSize must be the XEX-declared 4 KiB or 64 KiB page size.
+inline bool VerifyXexPageDescriptorChain(
+    const std::vector<uint8_t>& image,
+    const std::vector<XexPageDescriptor>& descriptors,
+    const std::array<uint8_t, 20>& imageHash,
+    uint32_t pageSize) {
+  if (descriptors.empty() || (pageSize != 0x1000 && pageSize != 0x10000) ||
+      image.empty())
+    return false;
+
+  uint64_t totalPages = 0;
+  for (const auto& descriptor : descriptors) {
+    if (!descriptor.pageCount || descriptor.pageCount > 0x0FFFFFFFu)
+      return false;
+    totalPages += descriptor.pageCount;
+    if (totalPages > std::numeric_limits<size_t>::max() / pageSize)
+      return false;
+  }
+
+  const size_t declaredImageSize = static_cast<size_t>(totalPages) * pageSize;
+  const size_t roundedImageSize =
+      image.size() > std::numeric_limits<size_t>::max() - (pageSize - 1)
+          ? 0
+          : ((image.size() + pageSize - 1) / pageSize) * pageSize;
+  // Descriptors cover the image rounded up to a page boundary, never an
+  // arbitrary amount of attacker-controlled padding.
+  if (!roundedImageSize || declaredImageSize != roundedImageSize)
+    return false;
+
+  std::array<uint8_t, 20> expected = imageHash;
+  size_t imageOffset = 0;
+  try {
+    for (const auto& descriptor : descriptors) {
+      const size_t descriptorLength =
+          static_cast<size_t>(descriptor.pageCount) * pageSize;
+      const size_t available =
+          imageOffset < image.size()
+              ? std::min(descriptorLength, image.size() - imageOffset)
+              : 0;
+      std::vector<uint8_t> hashInput;
+      if (descriptorLength > hashInput.max_size() - 24)
+        return false;
+      hashInput.reserve(descriptorLength + 24);
+      if (available)
+        hashInput.insert(hashInput.end(), image.begin() + imageOffset,
+                         image.begin() + imageOffset + available);
+      hashInput.resize(descriptorLength, 0);
+
+      const uint32_t info =
+          (descriptor.pageCount << 4) | (descriptor.sectionType & 0x0fu);
+      hashInput.push_back(static_cast<uint8_t>(info >> 24));
+      hashInput.push_back(static_cast<uint8_t>(info >> 16));
+      hashInput.push_back(static_cast<uint8_t>(info >> 8));
+      hashInput.push_back(static_cast<uint8_t>(info));
+      hashInput.insert(hashInput.end(), descriptor.hash.begin(),
+                       descriptor.hash.end());
+
+      std::array<uint8_t, 20> computed{};
+      if (!ComputeSha1(hashInput.data(), hashInput.size(), computed) ||
+          computed != expected)
+        return false;
+      expected = descriptor.hash;
+      imageOffset += available;
+    }
+  } catch (...) {
+    return false;
+  }
+  return imageOffset == image.size();
 }
 
 }  // namespace alliance::runtime
