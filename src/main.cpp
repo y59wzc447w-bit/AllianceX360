@@ -320,6 +320,32 @@ public:
  }
 };
 }
+
+// Pixel-stage software fallback with depth test, texture modulation and alpha test.
+// Native Xenos pixel-shader microcode still requires its own decoder/compiler.
+namespace alliance::xenos {
+struct PixelInput{uint32_t color=0xffffffff;float u=0,v=0,z=0;};
+enum class PixelMode:uint8_t{Solid,Texture,Modulate,AlphaTest};
+struct PixelState{PixelMode mode=PixelMode::Solid;uint32_t solid=0xffffffff;float alphaRef=0.5f;bool depthTest=true,depthWrite=true,blend=true;};
+class PixelStage{
+ static uint32_t modulate(uint32_t a,uint32_t b){uint32_t o=0;for(unsigned sh:{0u,8u,16u,24u})o|=(((a>>sh&255)*(b>>sh&255)+127)/255)<<sh;return o;}
+public:
+ static bool shade(const PixelInput&i,const PixelState&s,const alliance::gpu::TextureUnit&textures,size_t texId,uint32_t&out){
+  uint32_t c=s.mode==PixelMode::Solid?s.solid:i.color;
+  if(s.mode==PixelMode::Texture||s.mode==PixelMode::Modulate){auto*t=textures.get(texId);if(!t)return false;uint32_t tex=alliance::gpu::TextureUnit::sampleNearest(*t,i.u,i.v);c=s.mode==PixelMode::Texture?tex:modulate(i.color,tex);}
+  if(s.mode==PixelMode::AlphaTest&&float(c>>24)/255.0f<s.alphaRef)return false;
+  out=c;return true;
+ }
+};
+class DepthSurface{
+ uint32_t w=0,h=0;std::vector<float> depth;
+public:
+ DepthSurface(uint32_t width,uint32_t height):w(width),h(height){if(width&&height&&uint64_t(width)*height<=16*1024*1024)depth.assign(size_t(width)*height,1.0f);else w=h=0;}
+ void clear(float z=1.0f){std::fill(depth.begin(),depth.end(),z);}
+ bool testAndWrite(uint32_t x,uint32_t y,float z,bool test,bool write){if(x>=w||y>=h||!std::isfinite(z)||depth.empty())return false;size_t p=size_t(y)*w+x;if(test&&z>depth[p])return false;if(write)depth[p]=z;return true;}
+ uint32_t width()const{return w;}uint32_t height()const{return h;}
+};
+}
 namespace alliance::gpu {
 enum class Opcode:uint8_t{SetColor,Clear,FillRect,Present,Triangle};
 struct Command{Opcode op;uint32_t a=0,b=0,c=0,d=0,e=0,f=0,g=0;};
