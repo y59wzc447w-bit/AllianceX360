@@ -16,6 +16,19 @@ permissions:
   contents: write
 
 jobs:
+
+  scheduler-tests:
+    name: Portable scheduler regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTING=ON
+      - name: Build scheduler tests
+        run: cmake --build build --target AllianceX360SchedulerTests --parallel
+      - name: Run scheduler tests
+        run: ctest --test-dir build --output-on-failure -R AllianceX360.Scheduler
   build:
     name: Build Windows x64
     runs-on: windows-latest
