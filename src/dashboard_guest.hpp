@@ -32,10 +32,20 @@ public:
   libraryCount_=count;selection_=count?std::min(selection_,count-1):0;
  }
  size_t selection()const noexcept{return selection_;}
- // Draws a self-contained dashboard scene to a host-neutral pixel buffer.
- // No console firmware/assets are embedded; this is original placeholder artwork.
- std::vector<Pixel> render()const {
-  std::vector<Pixel> out(size_t(Width)*Height,0xff101a22u);
+ bool gameFocused()const noexcept{return gameFocused_;}
+ // XInput-compatible mask. Actions fire only on button rising edges.
+ void handleButtonState(uint16_t buttons) noexcept {
+  uint16_t pressed=uint16_t(buttons&~previousButtons_);previousButtons_=buttons;
+  if(pressed&0x0004)handle(Input::Left);
+  if(pressed&0x0008)handle(Input::Right);
+  if(pressed&0x0001)handle(Input::Up);
+  if(pressed&0x0002)handle(Input::Down);
+  if(pressed&0x1000)handle(Input::Confirm); // A
+  if(pressed&0x2000)handle(Input::Back); // B
+ }
+ // Reuses host-owned pixel storage; suitable for texture upload each frame.
+ void renderInto(std::vector<Pixel>& out)const {
+  out.assign(size_t(Width)*Height,0xff101a22u);
   auto rect=[&](int x,int y,int w,int h,Pixel c){
    x=std::clamp(x,0,int(Width));y=std::clamp(y,0,int(Height));
    int xe=std::clamp(x+w,0,int(Width)),ye=std::clamp(y+h,0,int(Height));
@@ -54,10 +64,11 @@ public:
   rect(28,304,584,132,0xff17232au);rect(28,304,584,3,colors[size_t(section_)]);
   if(section_==Section::Games){for(size_t i=0;i<std::min<size_t>(libraryCount_,5);++i){int y=320+int(i)*21;rect(44,y,552,17,i==selection_?0xff285f35:0xff202f36);}}
   else {rect(48,328,544,42,0xff24343bu);rect(48,382,544,28,0xff202f36);}
-  return out;
- }
+  }
+ std::vector<Pixel> render()const {std::vector<Pixel> out;renderInto(out);return out;}
 private:
  bool booted_=false,gameFocused_=false;
+ uint16_t previousButtons_=0;
  Section section_=Section::Games;
  size_t selection_=0,libraryCount_=0;
 };
