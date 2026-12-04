@@ -563,28 +563,63 @@ static void BrowseAdd(){wchar_t p[32768]{};OPENFILENAMEW o{};o.lStructSize=sizeo
  std::wstring first=p;wchar_t*cur=p+first.size()+1;if(!*cur){if(std::find(gItems.begin(),gItems.end(),first)==gItems.end())gItems.push_back(first);}else{while(*cur){std::wstring full=first+L"\\"+cur;if(std::find(gItems.begin(),gItems.end(),full)==gItems.end())gItems.push_back(full);cur+=wcslen(cur)+1;}}
  Refresh();Save();SetStatus(L"Added to saved library. Select an item and press LAUNCH.");
 }
-// Defensive XEX2 metadata loader. It validates container/header bounds and extracts
-// the documented entry-point optional header; encrypted/compressed section mapping
-// remains explicitly unsupported instead of pretending bytes are executable.
+// Defensive XEX2 metadata parser. It validates the fixed header, typed optional
+// headers and security-info envelope. Decryption/decompression and PE mapping are
+// deliberately separate stages; this parser never marks raw XEX bytes executable.
 namespace alliance::runtime {
-struct XexMetadata{uint32_t moduleFlags=0,fileDataOffset=0,securityInfoOffset=0,entryPoint=0;bool hasEntryPoint=false;uint32_t optionalHeaders=0;uint64_t fileSize=0;};
-enum class XexLoadStatus:uint8_t{Ok,IoError,TooSmall,BadMagic,HeaderBounds,MissingEntryPoint,UnsupportedLayout};
+struct XexMetadata{
+ uint32_t moduleFlags=0,fileDataOffset=0,securityInfoOffset=0,entryPoint=0;
+ uint32_t imageSize=0,loadAddress=0,pageDescriptorCount=0;
+ uint32_t fileFormatInfoOffset=0,encryptionType=0,compressionType=0;
+ bool hasEntryPoint=false,hasFileFormatInfo=false;
+ uint32_t optionalHeaders=0;uint64_t fileSize=0;
+};
+enum class XexLoadStatus:uint8_t{Ok,IoError,TooSmall,BadMagic,HeaderBounds,SecurityBounds,OptionalHeaderBounds,MissingEntryPoint,UnsupportedEncryption,UnsupportedCompression,UnsupportedLayout};
 struct XexLoadResult{XexLoadStatus status=XexLoadStatus::IoError;XexMetadata metadata{};};
 class XexLoader{
  static uint32_t be32(const uint8_t*p){return(uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
+ static bool readAt(std::ifstream&f,uint64_t offset,void*out,size_t n,uint64_t size){if(offset>size||n>size-offset)return false;f.clear();f.seekg(static_cast<std::streamoff>(offset));f.read(static_cast<char*>(out),static_cast<std::streamsize>(n));return f.gcount()==static_cast<std::streamsize>(n);}
 public:
  XexLoadResult inspect(const std::filesystem::path&path)const{
   std::ifstream f(path,std::ios::binary);if(!f)return{XexLoadStatus::IoError,{}};
   f.seekg(0,std::ios::end);auto end=f.tellg();if(end<0x18)return{XexLoadStatus::TooSmall,{}};
-  XexMetadata m{};m.fileSize=uint64_t(end);f.seekg(0);uint8_t h[0x18]{};f.read(reinterpret_cast<char*>(h),sizeof h);if(f.gcount()!=sizeof h)return{XexLoadStatus::IoError,{}};
+  XexMetadata m{};m.fileSize=uint64_t(end);uint8_t h[0x18]{};
+  if(!readAt(f,0,h,sizeof h,m.fileSize))return{XexLoadStatus::IoError,{}};
   if(std::memcmp(h,"XEX2",4)!=0)return{XexLoadStatus::BadMagic,{}};
   m.moduleFlags=be32(h+4);m.fileDataOffset=be32(h+8);m.securityInfoOffset=be32(h+16);m.optionalHeaders=be32(h+20);
-  if(m.optionalHeaders>4096||0x18ull+uint64_t(m.optionalHeaders)*8ull>m.fileSize||(m.fileDataOffset&&m.fileDataOffset>=m.fileSize)||(m.securityInfoOffset&&uint64_t(m.securityInfoOffset)+4>m.fileSize))return{XexLoadStatus::HeaderBounds,m};
-  f.seekg(0x18);for(uint32_t i=0;i<m.optionalHeaders;++i){uint8_t pair[8];f.read(reinterpret_cast<char*>(pair),8);if(f.gcount()!=8)return{XexLoadStatus::IoError,m};uint32_t key=be32(pair),value=be32(pair+4);
+  const uint64_t tableEnd=0x18ull+uint64_t(m.optionalHeaders)*8ull;
+  if(m.optionalHeaders>4096||tableEnd>m.fileSize||(m.fileDataOffset&&m.fileDataOffset>=m.fileSize))return{XexLoadStatus::HeaderBounds,m};
+  if(!m.securityInfoOffset||uint64_t(m.securityInfoOffset)+0x184ull>m.fileSize)return{XexLoadStatus::SecurityBounds,m};
+  uint8_t sec[0x184]{};if(!readAt(f,m.securityInfoOffset,sec,sizeof sec,m.fileSize))return{XexLoadStatus::SecurityBounds,m};
+  const uint32_t secHeaderSize=be32(sec),secImageSize=be32(sec+4);
+  m.imageSize=secImageSize;m.loadAddress=be32(sec+0x110);m.pageDescriptorCount=be32(sec+0x180);
+  // Security header size must cover the fixed fields and descriptor array.
+  const uint64_t descriptorBytes=uint64_t(m.pageDescriptorCount)*0x18ull;
+  if(secHeaderSize<0x184||secHeaderSize>m.fileSize-m.securityInfoOffset||descriptorBytes>secHeaderSize-0x184ull)
+   return{XexLoadStatus::SecurityBounds,m};
+  if(!m.imageSize||uint64_t(m.loadAddress)+m.imageSize>0x100000000ull)return{XexLoadStatus::SecurityBounds,m};
+  if(tableEnd>m.securityInfoOffset)return{XexLoadStatus::HeaderBounds,m};
+  for(uint32_t i=0;i<m.optionalHeaders;++i){
+   uint8_t pair[8];if(!readAt(f,0x18ull+uint64_t(i)*8,pair,8,m.fileSize))return{XexLoadStatus::IoError,m};
+   uint32_t key=be32(pair),value=be32(pair+4),kind=key&0xffu;
    if(key==0x00010100u){m.entryPoint=value;m.hasEntryPoint=true;}
+   // 0x000003FF: length-prefixed file-format-info structure.
+   if(key==0x000003ffu){
+    m.fileFormatInfoOffset=value;m.hasFileFormatInfo=true;
+    uint8_t info[8];if(!readAt(f,value,info,sizeof info,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
+    uint32_t infoSize=be32(info);if(infoSize<8||uint64_t(value)+infoSize>m.fileSize)return{XexLoadStatus::OptionalHeaderBounds,m};
+    m.encryptionType=(uint32_t(info[4])<<8)|info[5];m.compressionType=(uint32_t(info[6])<<8)|info[7];
+   }else if(kind!=0&&kind!=1&&kind!=0xff){
+    uint64_t bytes=uint64_t(kind)*4;if(uint64_t(value)+bytes>m.fileSize)return{XexLoadStatus::OptionalHeaderBounds,m};
+   }else if(kind==0xff){
+    uint8_t sizeBytes[4];if(!readAt(f,value,sizeBytes,4,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
+    uint32_t bytes=be32(sizeBytes);if(bytes<4||uint64_t(value)+bytes>m.fileSize)return{XexLoadStatus::OptionalHeaderBounds,m};
+   }
   }
   if(!m.hasEntryPoint)return{XexLoadStatus::MissingEntryPoint,m};
-  // This phase intentionally does not decrypt/decompress XEX sections or resolve imports.
+  if(m.hasFileFormatInfo&&m.encryptionType>1)return{XexLoadStatus::UnsupportedEncryption,m};
+  if(m.hasFileFormatInfo&&m.compressionType>2)return{XexLoadStatus::UnsupportedCompression,m};
+  // Basic/normal compression and encrypted retail images require AES/LZX stages.
   return{XexLoadStatus::UnsupportedLayout,m};
  }
 };
