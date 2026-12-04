@@ -156,13 +156,16 @@ inline bool DecodeFirstLzxUncompressedBlock(
   uint32_t type = 0, highLength = 0, lowLength = 0;
   if (!reader.readBits(3, type) ||
       !reader.readBits(16, highLength) ||
-      !reader.readBits(8, lowLength) || type != 3)
+      !reader.readBits(8, lowLength) || type != 3 ||
+      ((highLength << 8) | lowLength) != header.firstBlockLength)
     return false;
   reader.alignToWord();
 
   for (uint32_t& offset : block.recentOffsets) {
-    if (!reader.readAlignedDword(offset))
+    if (!reader.readAlignedDword(offset)) {
+      block = {};
       return false;
+    }
   }
   if (!reader.readAlignedBytes(header.firstBlockLength, block.data)) {
     block = {};
