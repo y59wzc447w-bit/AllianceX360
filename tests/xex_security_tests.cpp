@@ -120,6 +120,67 @@ int main() {
     return 8;
   }
 
-  std::cout << "XEX page-descriptor parsing and SHA-1 chain tests passed\n";
+  // Build two hash-linked Normal/LZX container blocks. Each block begins
+  // with the next block's size/hash, followed by length-prefixed chunks.
+  auto makeBlock = [](uint32_t nextSize,
+                      const std::array<uint8_t, 20>& nextHash,
+                      uint8_t payloadByte) {
+    std::vector<uint8_t> block(24, 0);
+    putBe32(block, 0, nextSize);
+    for (size_t i = 0; i < nextHash.size(); ++i)
+      block[4 + i] = nextHash[i];
+    block.push_back(0);
+    block.push_back(3);
+    block.push_back(payloadByte);
+    block.push_back(static_cast<uint8_t>(payloadByte + 1));
+    block.push_back(static_cast<uint8_t>(payloadByte + 2));
+    block.push_back(0);
+    block.push_back(0);
+    return block;
+  };
+
+  const std::array<uint8_t, 20> terminalHash{};
+  const auto lastBlock = makeBlock(0, terminalHash, 0x70);
+  std::array<uint8_t, 20> lastBlockHash{};
+  if (!alliance::runtime::ComputeSha1(
+          lastBlock.data(), lastBlock.size(), lastBlockHash)) return 9;
+  const auto firstBlock = makeBlock(
+      static_cast<uint32_t>(lastBlock.size()), lastBlockHash, 0x30);
+  std::array<uint8_t, 20> firstBlockHash{};
+  if (!alliance::runtime::ComputeSha1(
+          firstBlock.data(), firstBlock.size(), firstBlockHash)) return 10;
+  std::vector<uint8_t> blockStream = firstBlock;
+  blockStream.insert(blockStream.end(), lastBlock.begin(), lastBlock.end());
+
+  size_t verifiedBlockBytes = 0;
+  if (!alliance::runtime::VerifyXexNormalBlockChain(
+          blockStream, static_cast<uint32_t>(firstBlock.size()),
+          firstBlockHash, &verifiedBlockBytes) ||
+      verifiedBlockBytes != blockStream.size()) {
+    std::cerr << "XEX Normal block-chain acceptance failed\n";
+    return 11;
+  }
+
+  // The verifier reports the authenticated prefix, leaving any trailing
+  // container padding to the caller's file-format policy.
+  blockStream.push_back(0);
+  verifiedBlockBytes = 0;
+  if (!alliance::runtime::VerifyXexNormalBlockChain(
+          blockStream, static_cast<uint32_t>(firstBlock.size()),
+          firstBlockHash, &verifiedBlockBytes) ||
+      verifiedBlockBytes != blockStream.size() - 1) {
+    std::cerr << "XEX Normal trailing-byte accounting failed\n";
+    return 12;
+  }
+
+  blockStream[verifiedBlockBytes - 1] ^= 1;
+  if (alliance::runtime::VerifyXexNormalBlockChain(
+          blockStream, static_cast<uint32_t>(firstBlock.size()),
+          firstBlockHash)) {
+    std::cerr << "XEX Normal block-chain corruption rejection failed\n";
+    return 13;
+  }
+
+  std::cout << "XEX page-descriptor and Normal block-chain tests passed\n";
   return 0;
 }
