@@ -50,6 +50,7 @@ public:
   }
   return false;
  }
+ bool contains(uint32_t address,size_t length=1)const{for(const auto&r:regions_)if(rangeFits(address,length,r.base,r.bytes.size()))return true;return false;}
  size_t regionCount()const{return regions_.size();}
 };
 }
@@ -588,6 +589,27 @@ public:
  }
 };
 }
+
+// Bootstraps a guest thread only after an external/validated mapper has populated
+// executable memory. This avoids treating encrypted/compressed XEX bytes as raw code.
+namespace alliance::runtime {
+enum class BootStatus:uint8_t{Started,InvalidXex,EntryNotMapped,StackNotMapped,ThreadCreationFailed};
+struct BootResult{BootStatus status=BootStatus::InvalidXex;uint32_t threadId=0,entryPoint=0;};
+class XexBootManager{
+ XexLoader loader_;
+public:
+ BootResult bootMapped(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,uint32_t stackPointer,uint32_t priority=16)const{
+  auto x=loader_.inspect(path);if(!x.metadata.hasEntryPoint)return{BootStatus::InvalidXex,0,0};
+  uint32_t entry=x.metadata.entryPoint;
+  if((entry&3u)||!memory.contains(entry,4))return{BootStatus::EntryNotMapped,0,entry};
+  if(stackPointer<16||!memory.contains(stackPointer-16,16))return{BootStatus::StackNotMapped,0,entry};
+  alliance::kernel::PpcContext c{};c.pc=entry;c.gpr[1]=stackPointer&~uint64_t(15);
+  uint32_t id=scheduler.create(priority,c);if(!id)return{BootStatus::ThreadCreationFailed,0,entry};
+  return{BootStatus::Started,id,entry};
+ }
+};
+}
+
 static bool InspectXex(const std::filesystem::path& p,std::wstring& report){
  std::ifstream in(p,std::ios::binary);if(!in){report=L"Cannot open XEX file.";return false;}
  in.seekg(0,std::ios::end);const auto endPos=in.tellg();if(endPos<0x18){report=L"File is too small to contain an XEX2 header.";return false;}
