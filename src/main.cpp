@@ -14,6 +14,41 @@
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
 
+// Minimal guest-address-space primitive for future XEX loading.
+// It deliberately does not map guest addresses into host pointers or execute code.
+namespace alliance::runtime {
+struct Region { uint32_t base; std::vector<uint8_t> bytes; };
+class AddressSpace {
+ std::vector<Region> regions_;
+ static bool rangeFits(uint32_t address,size_t length,uint32_t base,size_t capacity){
+  const uint64_t a=address,b=base,e=uint64_t(base)+capacity;
+  return a>=b&&uint64_t(a)+length>=a&&uint64_t(a)+length<=e;
+ }
+public:
+ bool reserve(uint32_t base,size_t size){
+  if(!size||uint64_t(base)+size>0x100000000ull)return false;
+  for(const auto&r:regions_)if(uint64_t(base)<uint64_t(r.base)+r.bytes.size()&&uint64_t(r.base)<uint64_t(base)+size)return false;
+  try{Region r{base,std::vector<uint8_t>(size,0)};regions_.push_back(std::move(r));}
+  catch(...){return false;}
+  return true;
+ }
+ bool read(uint32_t address,void*out,size_t length)const{
+  if(!out&&length)return false;
+  for(const auto&r:regions_)if(rangeFits(address,length,r.base,r.bytes.size())){
+   std::copy_n(r.bytes.data()+(address-r.base),length,static_cast<uint8_t*>(out));return true;
+  }
+  return false;
+ }
+ bool write(uint32_t address,const void*in,size_t length){
+  if(!in&&length)return false;
+  for(auto&r:regions_)if(rangeFits(address,length,r.base,r.bytes.size())){
+   std::copy_n(static_cast<const uint8_t*>(in),length,r.bytes.data()+(address-r.base));return true;
+  }
+  return false;
+ }
+ size_t regionCount()const{return regions_.size();}
+};
+}
 enum { ID_MODE_BLADES=101, ID_MODE_NXE=102, ID_MODE_METRO=103, ID_ADD=104, ID_LAUNCH=105, ID_LIST=106, ID_REMOVE=107, ID_RUNTIME=108 };
 static HWND gList=nullptr,gStatus=nullptr;
 static std::wstring gMode=L"Metro";
