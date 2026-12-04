@@ -172,7 +172,7 @@ int main() {
           blockStream, static_cast<uint32_t>(firstBlock.size()),
           firstBlockHash, lzxStream) ||
       lzxStream != expectedLzx) {
-    std::cerr << "XEX Normal LZX stream extraction failed\\n";
+    std::cerr << "XEX Normal LZX stream extraction failed\n";
     return 14;
   }
 
@@ -182,7 +182,7 @@ int main() {
           blockStream, static_cast<uint32_t>(firstBlock.size()),
           firstBlockHash, lzxStream, expectedLzx.size() - 1) ||
       !lzxStream.empty()) {
-    std::cerr << "XEX Normal extraction output-limit test failed\\n";
+    std::cerr << "XEX Normal extraction output-limit test failed\n";
     return 15;
   }
 
@@ -266,6 +266,6 @@ int main() {
     return 19;
   }
 
-  std::cout << "XEX page-descriptor and Normal block-chain tests passed\n";
+  std::cout << "XEX security, Normal extraction, and LZX header tests passed\n";
   return 0;
 }
