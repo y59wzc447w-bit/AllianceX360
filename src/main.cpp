@@ -54,6 +54,10 @@ public:
   return false;
  }
  bool contains(uint32_t address,size_t length=1)const{for(const auto&r:regions_)if(rangeFits(address,length,r.base,r.bytes.size()))return true;return false;}
+ bool release(uint32_t base){
+  auto it=std::find_if(regions_.begin(),regions_.end(),[&](const Region&r){return r.base==base;});
+  if(it==regions_.end())return false;regions_.erase(it);return true;
+ }
  size_t regionCount()const{return regions_.size();}
 };
 }
@@ -788,8 +792,9 @@ public:
 };
 
 // Guest import thunks are guest PPC trap stubs, never host function pointers.
-// The execution loop recognizes their guest addresses and dispatches only
-// explicitly registered AllianceX360 handlers.
+// This creates a safe thunk arena and dispatch registry; it does not yet patch
+// XEX call-site/import-address slots because their exact relocation encoding
+// must be validated independently. Only explicitly registered native handlers run.
 enum class ImportLinkStatus:uint8_t{Linked,NoImports,TooManyImports,AddressSpaceExhausted,MemoryError};
 enum class ImportDispatchStatus:uint8_t{NotThunk,Handled,NotImplemented};
 struct ImportBinding {
@@ -823,7 +828,7 @@ public:
    if(memory.reserve(candidate,static_cast<size_t>(regionBytes))){base=candidate;reserved=true;break;}
   }
   if(!reserved)return ImportLinkStatus::AddressSpaceExhausted;
-  std::vector<uint8_t> code;try{code.assign(static_cast<size_t>(regionBytes),0);}catch(...){return ImportLinkStatus::MemoryError;}
+  std::vector<uint8_t> code;try{code.assign(static_cast<size_t>(regionBytes),0);}catch(...){memory.release(base);return ImportLinkStatus::MemoryError;}
   size_t slot=0;
   try{
    bindings_.clear();
@@ -837,8 +842,8 @@ public:
     ImportBinding binding{lib.name,e?e->name:std::string(),imp.ordinal,address,e!=nullptr,false};
     bindings_.emplace(address,std::move(binding));++slot;
    }
-  }catch(...){return ImportLinkStatus::MemoryError;}
-  if(!memory.write(base,code.data(),code.size()))return ImportLinkStatus::MemoryError;
+  }catch(...){bindings_.clear();memory.release(base);return ImportLinkStatus::MemoryError;}
+  if(!memory.write(base,code.data(),code.size())){bindings_.clear();memory.release(base);return ImportLinkStatus::MemoryError;}
   return ImportLinkStatus::Linked;
  }
  bool registerHandler(const std::string&library,uint16_t ordinal,Handler handler){
