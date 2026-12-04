@@ -214,26 +214,50 @@ public:
  virtual ~GuestImportDispatcher()=default;
  virtual ImportDispatchStatus dispatch(uint32_t guestAddress,alliance::kernel::PpcContext&context,AddressSpace&memory)const=0;
 };
-enum class ExecutionStop:uint8_t{QuantumComplete,NoRunnableThread,MemoryFault,UnsupportedInstruction,ImportNotImplemented};
+enum class ExecutionStop:uint8_t{QuantumComplete,NoRunnableThread,ThreadBlocked,ThreadSuspended,ThreadTerminated,MemoryFault,UnsupportedInstruction,ImportNotImplemented};
 struct ExecutionReport{ExecutionStop stop=ExecutionStop::NoRunnableThread;uint32_t threadId=0,instructions=0,faultInstruction=0;};
 class ExecutionLoop{
  PpcCore cpu_; alliance::kernel::Scheduler& scheduler_; AddressSpace& memory_;GuestImportDispatcher*imports_=nullptr;
+ static ExecutionStop stateStop(alliance::kernel::ThreadState state){
+  using alliance::kernel::ThreadState;
+  switch(state){
+   case ThreadState::Waiting:return ExecutionStop::ThreadBlocked;
+   case ThreadState::Suspended:return ExecutionStop::ThreadSuspended;
+   case ThreadState::Terminated:return ExecutionStop::ThreadTerminated;
+   default:return ExecutionStop::QuantumComplete;
+  }
+ }
 public:
  ExecutionLoop(alliance::kernel::Scheduler& s,AddressSpace& m,GuestImportDispatcher*imports=nullptr):scheduler_(s),memory_(m),imports_(imports){}
  ExecutionReport runQuantum(uint32_t budget=1000){
+  // One scheduler tick per guest quantum, including idle quanta, so timed waits progress.
+  scheduler_.tick();
+  if(!budget)return{ExecutionStop::QuantumComplete,0,0,0};
   auto*t=scheduler_.schedule();if(!t)return{ExecutionStop::NoRunnableThread,0,0,0};
   const uint32_t id=t->id;auto*live=scheduler_.thread(id);if(!live)return{ExecutionStop::NoRunnableThread,0,0,0};
-  for(uint32_t n=0;n<budget;++n){
+  uint32_t executed=0;
+  while(executed<budget){
+   if(live->state!=alliance::kernel::ThreadState::Running)
+    return{stateStop(live->state),id,executed,0};
    if(imports_){
     auto dispatch=imports_->dispatch(live->context.pc,live->context,memory_);
-    if(dispatch==ImportDispatchStatus::Handled)continue;
-    if(dispatch==ImportDispatchStatus::NotImplemented){uint32_t pc=live->context.pc;scheduler_.terminate(id);return{ExecutionStop::ImportNotImplemented,id,n,pc};}
+    if(dispatch==ImportDispatchStatus::Handled){
+     ++executed; // A handled import consumes guest execution budget too.
+     if(live->state!=alliance::kernel::ThreadState::Running)
+      return{stateStop(live->state),id,executed,0};
+     continue;
+    }
+    if(dispatch==ImportDispatchStatus::NotImplemented){
+     uint32_t pc=live->context.pc;scheduler_.terminate(id);
+     return{ExecutionStop::ImportNotImplemented,id,executed,pc};
+    }
    }
    auto result=cpu_.step(live->context,memory_);
-   if(result.status==CpuStatus::MemoryFault){scheduler_.terminate(id);return{ExecutionStop::MemoryFault,id,n,result.instruction};}
-   if(result.status==CpuStatus::UnsupportedInstruction){scheduler_.terminate(id);return{ExecutionStop::UnsupportedInstruction,id,n,result.instruction};}
+   if(result.status==CpuStatus::MemoryFault){scheduler_.terminate(id);return{ExecutionStop::MemoryFault,id,executed,result.instruction};}
+   if(result.status==CpuStatus::UnsupportedInstruction){scheduler_.terminate(id);return{ExecutionStop::UnsupportedInstruction,id,executed,result.instruction};}
+   ++executed;
   }
-  return{ExecutionStop::QuantumComplete,id,budget,0};
+  return{ExecutionStop::QuantumComplete,id,executed,0};
  }
 };
 }
