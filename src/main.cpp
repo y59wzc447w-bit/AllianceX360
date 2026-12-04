@@ -1234,10 +1234,12 @@ class XexBootManager{
  static constexpr uint32_t StackBase=0x7f000000u,StackSize=0x00100000u;
 public:
  // Lower-level entry for callers that already mapped an image and stack.
- BootResult bootMapped(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,uint32_t stackPointer,const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16)const{
+ BootResult bootMapped(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,uint32_t stackPointer,const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16,uint32_t mappedEntryPoint=0)const{
   auto x=loader_.inspect(path);if(!x.metadata.hasEntryPoint)return{BootStatus::InvalidXex};
   if(!RegisterCoreXboxKernelHandlers(linker,scheduler))return{BootStatus::ImportLinkFailed};
-  uint32_t entry=x.metadata.entryPoint;
+  // When called by boot(), prefer the PE mapper's validated executable entry RVA.
+  // The legacy mapped-image API keeps using the XEX metadata entry point.
+  uint32_t entry=mappedEntryPoint?mappedEntryPoint:x.metadata.entryPoint;
   if((entry&3u)||!memory.contains(entry,4))return{BootStatus::EntryNotMapped,0,entry};
   uint32_t alignedStack=stackPointer&~15u;
   if(alignedStack<16||!memory.contains(alignedStack-16,16))return{BootStatus::StackNotMapped,0,entry};
@@ -1277,7 +1279,7 @@ public:
    return{BootStatus::StackNotMapped,0,mapped.entryPoint,0,mapped.base,mapped.size};
   }
   const uint32_t stackTop=StackBase+StackSize-16u;
-  BootResult result=bootMapped(path,memory,scheduler,stackTop,exports,linker,priority);
+  BootResult result=bootMapped(path,memory,scheduler,stackTop,exports,linker,priority,mapped.entryPoint);
   if(result.status!=BootStatus::Started){
    memory.release(StackBase);
    memory.release(mapped.base);
