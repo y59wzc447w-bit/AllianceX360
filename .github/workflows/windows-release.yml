@@ -36,6 +36,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Restore Microsoft GameInput v4 SDK and runtime
+        shell: pwsh
+        run: |
+          $version = "4.1.315"
+          $package = "$env:RUNNER_TEMP\\Microsoft.GameInput.$version.nupkg"
+          $root = "$env:GITHUB_WORKSPACE\\build\\gameinput"
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.gameinput/$version/microsoft.gameinput.$version.nupkg" -OutFile $package
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Expand-Archive -Path $package -DestinationPath $root -Force
+          "ALLIANCE_GAMEINPUT_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Configure
         run: cmake -S . -B build -A x64
 
