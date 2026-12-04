@@ -42,6 +42,16 @@ int main(){
     check(!s.waitTimedOut(t),"new wait clears stale timeout result");
   }
   {
+    Scheduler s; auto e=s.createEvent(false); auto t=s.create(1);
+    check(!s.wait(e,t,1),"suspended timeout begins");
+    check(s.suspend(t),"suspend timed waiter");
+    s.tick(1);
+    check(s.thread(t)->state==ThreadState::Suspended,"timeout does not run suspended thread");
+    check(s.waitTimedOut(t),"timeout is recorded while suspended");
+    check(s.resume(t),"resume timed-out waiter");
+    check(s.thread(t)->state==ThreadState::Ready,"timed-out waiter becomes ready after resume");
+  }
+  {
     Scheduler s; auto sem=s.createSemaphore(0,2); auto t=s.create(1);
     check(sem&&t,"create semaphore and thread");
     check(!s.wait(sem,t,5),"empty semaphore blocks");
