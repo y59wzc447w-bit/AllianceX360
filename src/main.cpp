@@ -1547,6 +1547,19 @@ static void Launch(){
   switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (unspecified extractor error)";case S::UnsupportedEncryption:return L"XEX encryption is unsupported (requires valid console-derived key material)";case S::UnsupportedCompression:return L"XEX Normal/LZX compression is unsupported";case S::MalformedCompression:return L"XEX Basic compression block table is malformed";case S::ExtractionIoError:return L"File I/O failed while extracting XEX";case S::ImageTooLarge:return L"XEX image exceeds the 256 MiB safety limit";case S::InvalidExtractedPe:return L"Extracted payload does not contain a valid PE image";case S::MappingFailed:return L"PE image mapping/rebasing failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
  };
  report+=L"Boot pipeline: "+std::wstring(statusName(result.status))+L"\n";
+ // Surface the exact container flags instead of collapsing every encrypted XEX
+ // into the same generic message. This is diagnostic only; no key guessing.
+ alliance::runtime::XexLoader diagnosticLoader;
+ const auto container=diagnosticLoader.inspect(path);
+ if(container.metadata.hasFileFormatInfo){
+  wchar_t formatLine[192]{};
+  wsprintfW(formatLine,L"XEX format: encryption=%u, compression=%u, imageSize=%u, loadAddress=0x%08X\\n",
+    container.metadata.encryptionType,container.metadata.compressionType,
+    container.metadata.imageSize,container.metadata.loadAddress);
+  report+=formatLine;
+  if(container.metadata.encryptionType!=0)
+   report+=L"Encrypted payload: this build has no supported caller-supplied XEX decryption-key path; raw image bytes are not treated as PE.\\n";
+ }
  if(result.status==alliance::runtime::BootStatus::Started){
   wchar_t line[160]{};
   wsprintfW(line,L"Entry point: 0x%08X\nGuest image: 0x%08X (%u bytes)\nImport thunks linked: %u\n",result.entryPoint,result.imageBase,result.imageSize,result.linkedThunks);
