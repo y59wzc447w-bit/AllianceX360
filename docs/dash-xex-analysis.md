@@ -112,3 +112,8 @@ Suspended threads that are waiting remain suspended when their event/semaphore/m
 ## PPC execution and scheduler integration
 
 `ExecutionLoop::runQuantum` now advances one scheduler tick per guest quantum (including idle calls), then schedules the next runnable thread. A dispatched guest import consumes execution budget, preventing a stream of handled imports from bypassing the quantum limit. After a handled import, the loop checks the thread state and returns distinct stop reasons for blocked, suspended, yielded, or terminated threads instead of continuing to execute a thread that is no longer running. This connects the existing project-local scheduler state machine to the PPC interpreter. The CPU instruction set, import coverage, timer model, and Xbox 360 ABI compatibility remain partial; this is not yet a complete guest OS or a bootable retail Dashboard.
+
+
+### Scheduler fairness regression fix
+
+The scheduler now retains the ID of the last thread selected independently from the currently running thread. This matters when the selected thread blocks, is suspended, or terminates and the active-thread ID is cleared: the next scheduling decision continues round-robin order instead of restarting from the lowest thread ID. A regression test covers the case where the middle thread in an equal-priority sequence blocks and verifies that the next thread is selected.
