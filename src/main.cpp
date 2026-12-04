@@ -578,7 +578,7 @@ public:
 
 enum { ID_MODE_BLADES=101, ID_MODE_NXE=102, ID_MODE_METRO=103, ID_ADD=104, ID_LAUNCH=105, ID_LIST=106, ID_REMOVE=107, ID_RUNTIME=108, ID_RUNTIME_EXTRACT=109, ID_SEARCH=110, ID_SORT=111 };
 static HWND gList=nullptr,gStatus=nullptr,gDetails=nullptr,gSearch=nullptr,gSort=nullptr;
-static std::wstring gMode=L"Metro";
+static std::wstring gMode=L"NXE";
 static std::vector<std::wstring> gItems;
 static std::vector<size_t> gVisibleItems;
 static HFONT gFont=nullptr,gTitle=nullptr;
@@ -602,7 +602,7 @@ static void Refresh(){
  for(size_t i:gVisibleItems){std::wstring name=std::filesystem::path(gItems[i]).filename().wstring();SendMessageW(gList,LB_ADDSTRING,0,(LPARAM)name.c_str());}
  if(gDetails){std::wstring summary=L"LIBRARY   "+std::to_wstring(gVisibleItems.size())+L" of "+std::to_wstring(gItems.size())+L" titles";SetWindowTextW(gDetails,summary.c_str());}
 }
-static void Load(){auto f=SettingsPath();wchar_t b[32768]{};GetPrivateProfileStringW(L"Dashboard",L"Mode",L"Metro",b,32768,f.c_str());gMode=b;if(gMode!=L"Blades"&&gMode!=L"NXE"&&gMode!=L"Metro")gMode=L"Metro";int count=GetPrivateProfileIntW(L"Library",L"Count",0,f.c_str());for(int i=0;i<count&&i<500;i++){wchar_t k[32]{};wsprintfW(k,L"Item%d",i);GetPrivateProfileStringW(L"Library",k,L"",b,32768,f.c_str());if(b[0]&&std::filesystem::is_regular_file(b)&&std::find(gItems.begin(),gItems.end(),b)==gItems.end())gItems.emplace_back(b);}Refresh();}
+static void Load(){auto f=SettingsPath();wchar_t b[32768]{};GetPrivateProfileStringW(L"Dashboard",L"Mode",L"NXE",b,32768,f.c_str());gMode=b;if(gMode!=L"Blades"&&gMode!=L"NXE"&&gMode!=L"Metro")gMode=L"NXE";int count=GetPrivateProfileIntW(L"Library",L"Count",0,f.c_str());for(int i=0;i<count&&i<500;i++){wchar_t k[32]{};wsprintfW(k,L"Item%d",i);GetPrivateProfileStringW(L"Library",k,L"",b,32768,f.c_str());if(b[0]&&std::filesystem::is_regular_file(b)&&std::find(gItems.begin(),gItems.end(),b)==gItems.end())gItems.emplace_back(b);}Refresh();}
 static void SetStatus(const wchar_t*s){if(gStatus)SetWindowTextW(gStatus,s);}
 static void UpdateSelectionInfo(){
  if(!gDetails)return;
@@ -1343,7 +1343,7 @@ case WM_CREATE:
  gFont=CreateFontW(17,0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  gTitle=CreateFontW(27,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  {HWND b=CreateWindowW(L"BUTTON",L"XEX INSPECT",WS_CHILD|WS_VISIBLE,514,82,160,42,h,(HMENU)ID_RUNTIME,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Blades",WS_CHILD|WS_VISIBLE,24,82,150,42,h,(HMENU)ID_MODE_BLADES,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"NXE",WS_CHILD|WS_VISIBLE,184,82,150,42,h,(HMENU)ID_MODE_NXE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Metro",WS_CHILD|WS_VISIBLE,344,82,150,42,h,(HMENU)ID_MODE_METRO,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
- gList=CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LBS_NOTIFY|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,24,145,650,300,h,(HMENU)ID_LIST,nullptr,nullptr);
+ gList=CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,24,145,650,300,h,(HMENU)ID_LIST,nullptr,nullptr);SendMessageW(gList,LB_SETITEMHEIGHT,0,42);
  {HWND b=CreateWindowW(L"BUTTON",L"+ ADD EXE / XEX",WS_CHILD|WS_VISIBLE,24,460,180,42,h,(HMENU)ID_ADD,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"▶ START GAME",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,214,460,180,42,h,(HMENU)ID_LAUNCH,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"REMOVE",WS_CHILD|WS_VISIBLE,404,460,150,42,h,(HMENU)ID_REMOVE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"EXTRACT PE",WS_CHILD|WS_VISIBLE,564,460,140,42,h,(HMENU)ID_RUNTIME_EXTRACT,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
  gDetails=CreateWindowW(L"STATIC",L"GAME DETAILS   Select a title to see its file information.",WS_CHILD|WS_VISIBLE|SS_LEFT,24,455,700,34,h,nullptr,nullptr,nullptr);
  gSearch=CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,24,132,500,34,h,(HMENU)ID_SEARCH,nullptr,nullptr);SendMessageW(gSearch,EM_SETCUEBANNER,TRUE,(LPARAM)L"Search your library…");
@@ -1355,34 +1355,88 @@ case WM_SIZE:LayoutDashboard(h);return 0;
 
 case WM_GETMINMAXINFO:{auto*mm=reinterpret_cast<MINMAXINFO*>(l);mm->ptMinTrackSize.x=680;mm->ptMinTrackSize.y=520;return 0;}
 case WM_ERASEBKGND:return 1;
-case WM_PAINT:{
+case WM_DRAWITEM:{
+ auto*di=reinterpret_cast<DRAWITEMSTRUCT*>(l);
+ if(di&&di->CtlID==ID_LIST){
+  const bool selected=(di->itemState&ODS_SELECTED)!=0;
+  HBRUSH bg=CreateSolidBrush(selected?RGB(28,125,55):RGB(24,38,31));
+  FillRect(di->hDC,&di->rcItem,bg);DeleteObject(bg);
+  if(di->itemID!=static_cast<UINT>(-1)&&di->itemID<gVisibleItems.size()){
+   wchar_t name[512]{};SendMessageW(gList,LB_GETTEXT,di->itemID,(LPARAM)name);
+   SetBkMode(di->hDC,TRANSPARENT);
+   SetTextColor(di->hDC,selected?RGB(255,255,255):RGB(222,238,225));
+   HFONT old=static_cast<HFONT>(SelectObject(di->hDC,gFont));
+   RECT text=di->rcItem;text.left+=18;text.right-=12;
+   DrawTextW(di->hDC,name,-1,&text,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
+   SelectObject(di->hDC,old);
+   HPEN p=CreatePen(PS_SOLID,1,selected?RGB(120,230,145):RGB(48,75,56));
+   HGDIOBJ op=SelectObject(di->hDC,p);MoveToEx(di->hDC,di->rcItem.left+8,di->rcItem.bottom-1,nullptr);LineTo(di->hDC,di->rcItem.right-8,di->rcItem.bottom-1);SelectObject(di->hDC,op);DeleteObject(p);
+  }
+  if(di->itemState&ODS_FOCUS)DrawFocusRect(di->hDC,&di->rcItem);
+  return TRUE;
+ }
+ break;
+}
+case WM_MEASUREITEM:{
+ auto*mi=reinterpret_cast<MEASUREITEMSTRUCT*>(l);
+ if(mi&&mi->CtlID==ID_LIST){mi->itemHeight=42;return TRUE;}
+ break;
+}
+case WM_KEYDOWN:{
+ if(w==VK_DOWN||w==VK_UP){
+  int count=(int)SendMessageW(gList,LB_GETCOUNT,0,0);
+  if(count>0){int current=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(current<0)current=0;else current=(current+(w==VK_DOWN?1:count-1))%count;SendMessageW(gList,LB_SETCURSEL,current,0);SetFocus(gList);UpdateSelectionInfo();InvalidateRect(gList,nullptr,FALSE);}
+  return 0;
+ }
+ if(w==VK_RETURN){Launch();return 0;}
+ if(w==VK_DELETE){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){gItems.erase(gItems.begin()+n);Refresh();Save();UpdateSelectionInfo();SetStatus(L"Removed from library.");}return 0;}
+ if(w==VK_F1){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok){AppendXexMetadataReport(gItems[n],report);AppendXexImportReport(gItems[n],report);}MessageBoxW(h,report.c_str(),ok?L"XEX2 advanced analysis":L"XEX validation failed",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}
+ if(w==VK_F2){size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}
+ if(w==VK_F5){Refresh();UpdateSelectionInfo();SetStatus(L"Library refreshed.");return 0;}
+ if((GetKeyState(VK_CONTROL)&0x8000)&&w=='O'){BrowseAdd();return 0;}
+ break;
+}
+case WM_DESTROY:Save();if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);PostQuitMessage(0);return 0;
+}return DefWindowProcW(h,msg,w,l);}
+int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=WndProc;wc.lpszClassName=L"AllianceStandaloneDashboard";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&wc);HWND h=CreateWindowW(wc.lpszClassName,L"AllianceX360 Dashboard",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,900,700,nullptr,nullptr,inst,nullptr);if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return (int)m.wParam;}case WM_PAINT:{
  PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r{};GetClientRect(h,&r);
- COLORREF bg=RGB(13,19,31),accent=RGB(95,190,255),panel=RGB(25,34,49),muted=RGB(151,169,190);
- if(gMode==L"Blades"){bg=RGB(4,25,57);accent=RGB(64,190,255);panel=RGB(10,48,87);}
- else if(gMode==L"NXE"){bg=RGB(12,39,26);accent=RGB(123,226,137);panel=RGB(23,62,39);}
- HBRUSH back=CreateSolidBrush(bg);FillRect(dc,&r,back);DeleteObject(back);
- SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(246,249,255));
+ const int width=r.right,height=r.bottom;
+ COLORREF top=RGB(7,39,22),bottom=RGB(13,20,17),green=RGB(16,124,16);
+ for(int y=0;y<height;y+=4){int t=height?y*255/height:0;COLORREF c=RGB((7*(255-t)+13*t)/255,(39*(255-t)+20*t)/255,(22*(255-t)+17*t)/255);RECT band{0,y,width,std::min(height,y+4)};HBRUSH b=CreateSolidBrush(c);FillRect(dc,&band,b);DeleteObject(b);}
+ SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(246,250,246));
  if(gTitle)SelectObject(dc,gTitle);
- const wchar_t*title=L"AllianceX360";TextOutW(dc,24,15,title,(int)wcslen(title));
+ // Xbox-inspired orb mark and clean dashboard masthead.
+ HBRUSH orb=CreateSolidBrush(green);HPEN noPen=CreatePen(PS_SOLID,1,green);HGDIOBJ oldPen=SelectObject(dc,noPen),oldBrush=SelectObject(dc,orb);
+ Ellipse(dc,24,15,58,49);SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(orb);DeleteObject(noPen);
+ HPEN white=CreatePen(PS_SOLID,2,RGB(238,255,239));oldPen=SelectObject(dc,white);
+ MoveToEx(dc,32,22,nullptr);LineTo(dc,50,42);MoveToEx(dc,50,22,nullptr);LineTo(dc,32,42);
+ SelectObject(dc,oldPen);DeleteObject(white);
+ if(gTitle)SelectObject(dc,gTitle);
+ TextOutW(dc,70,15,L"AllianceX360",12);
  if(gFont)SelectObject(dc,gFont);
- SetTextColor(dc,accent);
- const std::wstring tagline=L"XBOX 360 EXPERIENCE     /     "+gMode+L" DASHBOARD";
- TextOutW(dc,26,49,tagline.c_str(),(int)tagline.size());
- HPEN accentPen=CreatePen(PS_SOLID,3,accent);HGDIOBJ oldPen=SelectObject(dc,accentPen);
- MoveToEx(dc,24,75,nullptr);LineTo(dc,(r.right>24?r.right-24:24),75);
- SelectObject(dc,oldPen);DeleteObject(accentPen);
- // Subtle section backplates give the library and details area an NXE-style panel treatment.
- HBRUSH panelBrush=CreateSolidBrush(panel);HPEN edge=CreatePen(PS_SOLID,1,RGB(48,66,86));
- oldPen=SelectObject(dc,edge);HGDIOBJ oldBrush=SelectObject(dc,panelBrush);
- Rectangle(dc,18,176,(r.right>140?r.right-18:140),(r.bottom>300?r.bottom-178:300));
- Rectangle(dc,18,(r.bottom>300?r.bottom-174:300),(r.right>140?r.right-18:140),(r.bottom>340?r.bottom-136:340));
- SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(panelBrush);DeleteObject(edge);
- SetTextColor(dc,muted);
- const wchar_t*libraryLabel=L"MY GAME LIBRARY";TextOutW(dc,25,158,libraryLabel,(int)wcslen(libraryLabel));
- const wchar_t*detailsLabel=L"SELECTED TITLE";TextOutW(dc,25,r.bottom-195,detailsLabel,(int)wcslen(detailsLabel));
- const wchar_t*footer=L"LOCAL LIBRARY  •  XEX INSPECTION  •  WINDOWS APP LAUNCH";
+ SetTextColor(dc,RGB(166,230,174));
+ const std::wstring tagline=L"XBOX 360  /  "+gMode+L" DASHBOARD";
+ TextOutW(dc,72,48,tagline.c_str(),(int)tagline.size());
+ SetTextColor(dc,RGB(221,241,224));
+ const wchar_t*nav=L"HOME       GAMES       APPS       SYSTEM";
+ TextOutW(dc,24,91,nav,(int)wcslen(nav));
+ HPEN line=CreatePen(PS_SOLID,2,RGB(45,150,64));oldPen=SelectObject(dc,line);
+ MoveToEx(dc,24,119,nullptr);LineTo(dc,std::max(24,width-24),119);
+ SelectObject(dc,oldPen);DeleteObject(line);
+ HBRUSH panel=CreateSolidBrush(RGB(20,34,25));HPEN border=CreatePen(PS_SOLID,1,RGB(48,86,54));
+ oldPen=SelectObject(dc,border);oldBrush=SelectObject(dc,panel);
+ RoundRect(dc,18,176,std::max(140,width-18),std::max(300,height-178),12,12);
+ RoundRect(dc,18,std::max(300,height-174),std::max(140,width-18),std::max(340,height-136),12,12);
+ SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(panel);DeleteObject(border);
+ SetTextColor(dc,RGB(170,215,177));
+ const wchar_t*library=L"MY GAMES  /  LOCAL LIBRARY";
+ TextOutW(dc,25,151,library,(int)wcslen(library));
+ const wchar_t*details=L"SELECTED TITLE";
+ TextOutW(dc,25,std::max(250,height-195),details,(int)wcslen(details));
+ SetTextColor(dc,RGB(126,168,132));
+ const wchar_t*footer=L"A  SELECT     B  BACK     START  OPTIONS";
  SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);
- TextOutW(dc,(r.right>extent.cx+24?r.right-extent.cx-24:24),r.bottom-29,footer,(int)wcslen(footer));
+ TextOutW(dc,std::max(24,width-extent.cx-24),height-29,footer,(int)wcslen(footer));
  EndPaint(h,&ps);return 0;
 }
 case WM_DESTROY:Save();if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);PostQuitMessage(0);return 0;
