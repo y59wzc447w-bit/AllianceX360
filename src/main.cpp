@@ -190,13 +190,13 @@ public:
   case 23:{unsigned sh=uint32_t(c.gpr[rb])&31,mb=(ins>>6)&31,me=(ins>>1)&31;c.gpr[ra]=rotl32(uint32_t(c.gpr[rs]),sh)&mask32(mb,me);break;}
   case 18:{int32_t d=int32_t(ins&0x03fffffc);if(d&0x02000000)d|=int32_t(0xfc000000);target=(ins&2)?uint32_t(d):pc+uint32_t(d);if(ins&1)c.lr=next;break;}
   case 16:{int32_t d=int16_t(ins&0xfffc);if(branchCond(c,(ins>>21)&31,(ins>>16)&31)){target=(ins&2)?uint32_t(d):pc+uint32_t(d);if(ins&1)c.lr=next;}break;}
-  case 32:{uint32_t v;if(!fetch(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=v;break;}
-  case 34:{uint8_t v;if(!load8(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=v;break;}
-  case 40:{uint16_t v;if(!load16(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=v;break;}
-  case 42:{uint16_t v;if(!load16(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=uint32_t(int32_t(int16_t(v)));break;}
-  case 36:if(!store32(m,ea,uint32_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
-  case 38:if(!store8(m,ea,uint8_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
-  case 44:if(!store16(m,ea,uint16_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};break;
+  case 32:case 33:{uint32_t v;if(!fetch(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=v;if(op==33){if(!ra)return{CpuStatus::UnsupportedInstruction,ins};c.gpr[ra]=ea;}break;}
+  case 34:case 35:{uint8_t v;if(!load8(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=v;if(op==35){if(!ra)return{CpuStatus::UnsupportedInstruction,ins};c.gpr[ra]=ea;}break;}
+  case 40:case 41:{uint16_t v;if(!load16(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=v;if(op==41){if(!ra)return{CpuStatus::UnsupportedInstruction,ins};c.gpr[ra]=ea;}break;}
+  case 42:case 43:{uint16_t v;if(!load16(m,ea,v))return{CpuStatus::MemoryFault,ins};c.gpr[rt]=uint32_t(int32_t(int16_t(v)));if(op==43){if(!ra)return{CpuStatus::UnsupportedInstruction,ins};c.gpr[ra]=ea;}break;}
+  case 36:case 37:if(!store32(m,ea,uint32_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};if(op==37){if(!ra)return{CpuStatus::UnsupportedInstruction,ins};c.gpr[ra]=ea;}break;
+  case 38:case 39:if(!store8(m,ea,uint8_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};if(op==39){if(!ra)return{CpuStatus::UnsupportedInstruction,ins};c.gpr[ra]=ea;}break;
+  case 44:case 45:if(!store16(m,ea,uint16_t(c.gpr[rt])))return{CpuStatus::MemoryFault,ins};if(op==45){if(!ra)return{CpuStatus::UnsupportedInstruction,ins};c.gpr[ra]=ea;}break;
   case 48:{uint32_t raw;if(!fetch(m,ea,raw))return{CpuStatus::MemoryFault,ins};float f;std::memcpy(&f,&raw,4);c.fpr[rt]=double(f);break;}
   case 50:{uint8_t b[8];if(!m.read(ea,b,8))return{CpuStatus::MemoryFault,ins};uint64_t raw=0;for(uint8_t v:b)raw=(raw<<8)|v;std::memcpy(&c.fpr[rt],&raw,8);break;}
   case 52:{float f=float(c.fpr[rt]);uint32_t raw;std::memcpy(&raw,&f,4);if(!store32(m,ea,raw))return{CpuStatus::MemoryFault,ins};break;}
