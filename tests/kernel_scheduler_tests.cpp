@@ -13,6 +13,15 @@ int main(){
     check(s.schedule()->id==b,"round robin wraps");
   }
   {
+    Scheduler s; auto a=s.create(1), b=s.create(1), c=s.create(1);
+    auto e=s.createEvent(false);
+    check(a&&b&&c&&e,"create threads and event for blocked round robin");
+    check(s.schedule()->id==a,"round robin starts at first thread");
+    check(s.schedule()->id==b,"round robin advances to second thread");
+    check(!s.wait(e,b,5),"currently scheduled thread blocks");
+    check(s.schedule()->id==c,"blocking preserves round-robin position");
+  }
+  {
     Scheduler s; auto e=s.createEvent(false); auto t=s.create(1);
     check(e&&t,"create event and thread");
     check(!s.wait(e,t,20),"unsignaled event blocks");
