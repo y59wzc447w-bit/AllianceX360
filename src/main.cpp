@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <unordered_map>
+#include "xbox_export_tables.hpp"
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
@@ -752,6 +753,7 @@ public:
 struct XboxExport {
  std::string name;
  bool implemented=false;
+ bool isVariable=false;
 };
 class XboxExportRegistry {
  std::unordered_map<std::string,std::unordered_map<uint16_t,XboxExport>> exports_;
@@ -762,11 +764,15 @@ class XboxExportRegistry {
   return name;
  }
 public:
- bool registerExport(const std::string&library,uint16_t ordinal,const std::string&name,bool implemented=false){
+ XboxExportRegistry(){
+  for(const auto&e:kXboxkrnlExports)registerExport("xboxkrnl.exe",e.ordinal,e.name,false,e.isVariable);
+  for(const auto&e:kXamExports)registerExport("xam.xex",e.ordinal,e.name,false,e.isVariable);
+ }
+ bool registerExport(const std::string&library,uint16_t ordinal,const std::string&name,bool implemented=false,bool isVariable=false){
   if(library.empty()||name.empty())return false;
   auto&table=exports_[normalize(library)];
   if(table.find(ordinal)!=table.end())return false;
-  table.emplace(ordinal,XboxExport{name,implemented});return true;
+  table.emplace(ordinal,XboxExport{name,implemented,isVariable});return true;
  }
  const XboxExport* resolve(const std::string&library,uint16_t ordinal)const{
   auto lib=exports_.find(normalize(library));if(lib==exports_.end())return nullptr;
@@ -882,16 +888,28 @@ static void AppendXexImportReport(const std::filesystem::path&path,std::wstring&
  report+=L"\n\nXbox import libraries:\n";
  if(parsed.status==alliance::runtime::ImportParseStatus::NoImportTable){report+=L"No import-library table present.";return;}
  if(parsed.status!=alliance::runtime::ImportParseStatus::Success){report+=L"Import table rejected (malformed or unsupported structure).";return;}
- size_t total=0;
+ static const alliance::runtime::XboxExportRegistry exports;
+ size_t total=0,known=0,unknown=0,callable=0;
  for(const auto&lib:parsed.libraries){
   report+=std::wstring(lib.name.begin(),lib.name.end())+L" — "+std::to_wstring(lib.imports.size())+L" imports\n";
   report+=L"  Version: "+alliance::runtime::FormatXexVersion(lib.version)+L"  Min: "+alliance::runtime::FormatXexVersion(lib.minVersion)+L"\n";
   total+=lib.imports.size();
   for(const auto&imp:lib.imports){
-   wchar_t line[64]{};wsprintfW(line,L"    ordinal 0x%04X (raw 0x%08X)\n",imp.ordinal,imp.encodedValue);report+=line;
+   const auto*entry=exports.resolve(lib.name,imp.ordinal);
+   wchar_t prefix[64]{};wsprintfW(prefix,L"    ordinal 0x%04X (raw 0x%08X)",imp.ordinal,imp.encodedValue);
+   report+=prefix;
+   if(entry){
+    ++known;if(entry->implemented)++callable;
+    report+=L" -> "+std::wstring(entry->name.begin(),entry->name.end());
+    report+=entry->isVariable?L" [data export]":L" [function export]";
+    report+=entry->implemented?L" [implemented]":L" [name known; service not implemented]";
+   }else{++unknown;report+=L" [unknown ordinal]";}
+   report+=L"\n";
   }
  }
- report+=L"Total imports: "+std::to_wstring(total)+L"\nNames are not guessed: the Xbox Kernel/XAM ordinal export database and callable implementations are separate pending work.";
+ report+=L"Total imports: "+std::to_wstring(total)+L" | named: "+std::to_wstring(known)+
+         L" | unknown: "+std::to_wstring(unknown)+L" | callable: "+std::to_wstring(callable)+L"\n";
+ report+=L"Ordinal names are sourced from pinned BSD-3-Clause research tables; see THIRD_PARTY_NOTICES.md. Known names are not callable services.";
 }
 static void ExportXexPe(const std::filesystem::path& source){
  alliance::runtime::XexLoader loader;auto result=loader.extractBaseImage(source);
