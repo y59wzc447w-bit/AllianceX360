@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <vector>
 
 namespace alliance::runtime {
@@ -27,6 +28,36 @@ class LzxBitReader {
 
   bool alignToWord() {
     bitsRemaining_ = 0;
+    return true;
+  }
+
+  bool readAlignedDword(uint32_t& value) {
+    value = 0;
+    if (bitsRemaining_ != 0 || offset_ > bytes_.size() ||
+        bytes_.size() - offset_ < 4)
+      return false;
+    value = uint32_t(bytes_[offset_]) |
+            (uint32_t(bytes_[offset_ + 1]) << 8) |
+            (uint32_t(bytes_[offset_ + 2]) << 16) |
+            (uint32_t(bytes_[offset_ + 3]) << 24);
+    offset_ += 4;
+    return true;
+  }
+
+  bool readAlignedBytes(size_t count, std::vector<uint8_t>& output) {
+    if (bitsRemaining_ != 0 || offset_ > bytes_.size() ||
+        count > bytes_.size() - offset_)
+      return false;
+    output.assign(bytes_.begin() + static_cast<std::ptrdiff_t>(offset_),
+                  bytes_.begin() + static_cast<std::ptrdiff_t>(offset_ + count));
+    offset_ += count;
+    return true;
+  }
+
+  bool skipAlignedByte() {
+    if (bitsRemaining_ != 0 || offset_ >= bytes_.size())
+      return false;
+    ++offset_;
     return true;
   }
 
@@ -89,6 +120,58 @@ inline bool ParseLzxStreamHeader(const std::vector<uint8_t>& bytes,
   if (header.firstBlockType < 1 || header.firstBlockType > 3 ||
       header.firstBlockLength == 0)
     return false;
+  return true;
+}
+
+
+struct LzxUncompressedBlock {
+  std::array<uint32_t, 3> recentOffsets{};
+  std::vector<uint8_t> data;
+};
+
+// Decodes exactly the first LZX block when it is uncompressed. The LZX
+// stream header and block header are parsed first; the bitstream is then
+// aligned to a 16-bit boundary before the three little-endian R registers.
+// Odd-length raw blocks carry one alignment byte after their payload.
+// This intentionally does not decode subsequent blocks or Huffman blocks.
+inline bool DecodeFirstLzxUncompressedBlock(
+    const std::vector<uint8_t>& bytes, LzxUncompressedBlock& block,
+    size_t maxOutputBytes = 256u * 1024u * 1024u) {
+  block = {};
+  LzxStreamHeader header{};
+  if (!ParseLzxStreamHeader(bytes, header) || header.firstBlockType != 3 ||
+      header.firstBlockLength > maxOutputBytes)
+    return false;
+
+  LzxBitReader reader(bytes);
+  uint32_t value = 0;
+  if (!reader.readBits(1, value))
+    return false;
+  if (value) {
+    uint32_t ignoredHigh = 0, ignoredLow = 0;
+    if (!reader.readBits(16, ignoredHigh) ||
+        !reader.readBits(16, ignoredLow))
+      return false;
+  }
+  uint32_t type = 0, highLength = 0, lowLength = 0;
+  if (!reader.readBits(3, type) ||
+      !reader.readBits(16, highLength) ||
+      !reader.readBits(8, lowLength) || type != 3)
+    return false;
+  reader.alignToWord();
+
+  for (uint32_t& offset : block.recentOffsets) {
+    if (!reader.readAlignedDword(offset))
+      return false;
+  }
+  if (!reader.readAlignedBytes(header.firstBlockLength, block.data)) {
+    block = {};
+    return false;
+  }
+  if ((header.firstBlockLength & 1u) && !reader.skipAlignedByte()) {
+    block = {};
+    return false;
+  }
   return true;
 }
 
