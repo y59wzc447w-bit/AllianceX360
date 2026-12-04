@@ -9,7 +9,7 @@ The project is being developed incrementally: XEX2 metadata inspection, import-l
 - XEX2 header, security metadata, import-library directory, and static-library inspection
 - Limited PE extraction for supported unencrypted XEX layouts
 - Guest virtual address space, bounded guest heap, and PE mapping groundwork
-- Partial PowerPC interpreter and execution loop (expanded integer ALU/compare/shift/divide/carry instructions; still incomplete and not retail-game compatible)
+- Partial PowerPC interpreter and execution loop (expanded integer ALU/compare/rotate-mask/shift/divide/carry instructions, update-form integer loads/stores and bounded execution loop; still incomplete and not retail-game compatible)
 - Kernel/XAM export ordinal metadata and a small set of explicit kernel handlers
 - Win32 dashboard shell with an animated NXE-inspired perspective tile carousel, luminous green scene/floor treatment, custom-drawn library rows, searchable/sortable game list, and keyboard category navigation
 - XEX inspection and PE extraction tools
