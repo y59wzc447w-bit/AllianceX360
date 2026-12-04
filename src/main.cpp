@@ -89,8 +89,10 @@ public:
  bool resume(uint32_t id){auto*t=find(id);if(!t||t->state!=ThreadState::Suspended)return false;t->state=ThreadState::Ready;return true;}
  bool terminate(uint32_t id){auto*t=find(id);if(!t||t->state==ThreadState::Terminated)return false;t->state=ThreadState::Terminated;if(currentId_==id)currentId_=0;return true;}
  Thread* schedule(){
-  if(auto*cur=find(currentId_);cur&&cur->state==ThreadState::Running)cur->state=ThreadState::Ready;
-  Thread*best=nullptr;for(auto&t:threads_)if(t.state==ThreadState::Ready&&(!best||t.priority<best->priority||(t.priority==best->priority&&t.id<best->id)))best=&t;
+  uint32_t previous=currentId_;if(auto*cur=find(currentId_);cur&&cur->state==ThreadState::Running)cur->state=ThreadState::Ready;
+  uint32_t bestPriority=UINT32_MAX;for(auto&t:threads_)if(t.state==ThreadState::Ready)bestPriority=std::min(bestPriority,t.priority);
+  Thread*best=nullptr;for(auto&t:threads_)if(t.state==ThreadState::Ready&&t.priority==bestPriority&&t.id>previous&&(!best||t.id<best->id))best=&t;
+  if(!best)for(auto&t:threads_)if(t.state==ThreadState::Ready&&t.priority==bestPriority&&(!best||t.id<best->id))best=&t;
   if(best){best->state=ThreadState::Running;currentId_=best->id;}else currentId_=0;return best;
  }
  Thread* current(){return find(currentId_);}
