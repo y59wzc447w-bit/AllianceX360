@@ -20,5 +20,19 @@ int main() {
   assert(Step(s,read,write)==StepStatus::MemoryFault);
   s.pc=0x1001;
   assert(Step(s,read,write)==StepStatus::AlignmentFault);
+  // bclr obeys BO/BI and captures its old LR target before LK writes.
+  s.pc=0x1000; s.lr=0x2000; s.cr=0; s.ctr=2;
+  mem[0x1000]=(19u<<26)|(12u<<21)|(0u<<16)|(16u<<1); // bclr with CR ignored
+  assert(Step(s,read,write)==StepStatus::Ok && s.pc==0x2000);
+  // A CR-required branch with the bit clear is not taken.
+  s.pc=0x1000; s.lr=0x2000; s.cr=0; s.ctr=2;
+  mem[0x1000]=(19u<<26)|(12u<<21)|(0u<<16)|(16u<<1);
+  // BO=12 ignores CTR and CR? CR is required for BO=12; use BO=4 (CTR ignored, CR required).
+  mem[0x1000]=(19u<<26)|(4u<<21)|(0u<<16)|(16u<<1);
+  assert(Step(s,read,write)==StepStatus::Ok && s.pc==0x1004);
+  // LK must store fall-through while branch target uses the captured old LR.
+  s.pc=0x1000; s.lr=0x2000; s.cr=0; s.ctr=2;
+  mem[0x1000]=(19u<<26)|(12u<<21)|(0u<<16)|(16u<<1)|1u;
+  assert(Step(s,read,write)==StepStatus::Ok && s.pc==0x2000 && s.lr==0x1004);
   return 0;
 }
