@@ -13,6 +13,7 @@
 #include <array>
 #include <deque>
 #include <cmath>
+#include <chrono>
 #include <cstring>
 #include <unordered_map>
 #include <functional>
@@ -914,6 +915,34 @@ public:
  }
  size_t thunkCount()const{return bindings_.size();}
 };
+
+// First native Xbox kernel services. These handlers use the PPC ABI (r3 is
+// the first argument/result) and guest big-endian memory; unsupported APIs
+// remain unregistered and therefore fail closed in the import dispatcher.
+static bool RegisterCoreXboxKernelHandlers(GuestImportLinker&linker,alliance::kernel::Scheduler&scheduler){
+ const bool queryTime=linker.registerHandler("xboxkrnl.exe",0x0084,
+  [](alliance::kernel::PpcContext&context,AddressSpace&memory){
+   const uint32_t destination=static_cast<uint32_t>(context.gpr[3]);
+   using namespace std::chrono;
+   const auto now=system_clock::now().time_since_epoch();
+   const uint64_t unix100ns=static_cast<uint64_t>(duration_cast<nanoseconds>(now).count()/100);
+   constexpr uint64_t WindowsEpoch100ns=116444736000000000ull;
+   const uint64_t ticks=WindowsEpoch100ns+unix100ns;
+   const uint8_t bytes[8]={
+    static_cast<uint8_t>(ticks>>56),static_cast<uint8_t>(ticks>>48),
+    static_cast<uint8_t>(ticks>>40),static_cast<uint8_t>(ticks>>32),
+    static_cast<uint8_t>(ticks>>24),static_cast<uint8_t>(ticks>>16),
+    static_cast<uint8_t>(ticks>>8),static_cast<uint8_t>(ticks)};
+   return destination!=0&&memory.write(destination,bytes,sizeof bytes);
+  });
+ const bool closeHandle=linker.registerHandler("xboxkrnl.exe",0x00cf,
+  [&scheduler](alliance::kernel::PpcContext&context,AddressSpace&){
+   const uint32_t handle=static_cast<uint32_t>(context.gpr[3]);
+   context.gpr[3]=scheduler.closeObject(handle)?0ull:0xC0000008ull; // STATUS_INVALID_HANDLE
+   return true;
+  });
+ return queryTime&&closeHandle;
+}
 static std::wstring FormatXexVersion(uint32_t v){
  return std::to_wstring((v>>28)&15)+L"."+std::to_wstring((v>>24)&15)+L"."+
         std::to_wstring((v>>8)&0xffff)+L"."+std::to_wstring(v&0xff);
