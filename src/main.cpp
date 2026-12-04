@@ -223,7 +223,7 @@ public:
    case 316:c.gpr[ra]=uint32_t(c.gpr[rt])^uint32_t(c.gpr[rb]);if(rc)record(uint32_t(c.gpr[ra]));break;
    case 24:c.gpr[ra]=uint32_t(c.gpr[rt])<<(c.gpr[rb]&31);if(rc)record(uint32_t(c.gpr[ra]));break;
    case 536:c.gpr[ra]=uint32_t(c.gpr[rt])>>(c.gpr[rb]&31);if(rc)record(uint32_t(c.gpr[ra]));break;
-   case 792:{int32_t v=int32_t(c.gpr[rt]);unsigned sh=uint32_t(c.gpr[rb])&31;uint32_t out=arithmeticShiftRight(uint32_t(v),sh);bool carry=v<0&&sh&&(uint32_t(v)&((uint32_t(1)<<sh)-1u));c.gpr[ra]=out;c.xer=(c.xer&~0x20000000u)|(carry?0x20000000u:0);if(rc)record(out);break;} case 824:{int32_t v=int32_t(c.gpr[rt]);unsigned sh=(ins>>11)&31;uint32_t out=sh?uint32_t(v>>sh):uint32_t(v);bool carry=v<0&&sh&&(uint32_t(v)&((uint32_t(1)<<sh)-1u));c.gpr[ra]=out;c.xer=(c.xer&~0x20000000u)|(carry?0x20000000u:0);if(rc)record(out);break;}
+   case 792:{int32_t v=int32_t(c.gpr[rt]);unsigned sh=uint32_t(c.gpr[rb])&31;uint32_t out=arithmeticShiftRight(uint32_t(v),sh);bool carry=v<0&&sh&&(uint32_t(v)&((uint32_t(1)<<sh)-1u));c.gpr[ra]=out;c.xer=(c.xer&~0x20000000u)|(carry?0x20000000u:0);if(rc)record(out);break;} case 824:{int32_t v=int32_t(c.gpr[rt]);unsigned sh=(ins>>11)&31;uint32_t out=arithmeticShiftRight(uint32_t(v),sh);bool carry=v<0&&sh&&(uint32_t(v)&((uint32_t(1)<<sh)-1u));c.gpr[ra]=out;c.xer=(c.xer&~0x20000000u)|(carry?0x20000000u:0);if(rc)record(out);break;}
    case 19:target=uint32_t(c.lr)&~3u;if(ins&1)c.lr=next;break;
    case 528:target=uint32_t(c.ctr)&~3u;if(ins&1)c.lr=next;break;
    default:return{CpuStatus::UnsupportedInstruction,ins};}break;}
