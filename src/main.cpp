@@ -549,7 +549,7 @@ public:
 };
 }
 
-enum { ID_MODE_BLADES=101, ID_MODE_NXE=102, ID_MODE_METRO=103, ID_ADD=104, ID_LAUNCH=105, ID_LIST=106, ID_REMOVE=107, ID_RUNTIME=108 };
+enum { ID_MODE_BLADES=101, ID_MODE_NXE=102, ID_MODE_METRO=103, ID_ADD=104, ID_LAUNCH=105, ID_LIST=106, ID_REMOVE=107, ID_RUNTIME=108, ID_RUNTIME_EXTRACT=109 };
 static HWND gList=nullptr,gStatus=nullptr;
 static std::wstring gMode=L"Metro";
 static std::vector<std::wstring> gItems;
@@ -703,6 +703,29 @@ static bool InspectXex(const std::filesystem::path& p,std::wstring& report){
  report+=L"\n\nStructural bounds checks passed. This is a parser/inspector only: Xbox CPU execution, virtual memory, relocations, imports, kernel syscalls, XAM/XUI, graphics and audio services are not implemented; it cannot run XEX game code.";
  return true;
 }
+static void ExportXexPe(const std::filesystem::path& source){
+ alliance::runtime::XexLoader loader;auto result=loader.extractBaseImage(source);
+ if(result.status!=alliance::runtime::XexExtractStatus::Success){
+  const wchar_t*message=L"Could not extract PE image. This build supports only unencrypted XEX2 with no compression or Basic zero-fill compression.";
+  if(result.status==alliance::runtime::XexExtractStatus::UnsupportedEncryption)message=L"This XEX uses encryption. AES support is not implemented yet.";
+  else if(result.status==alliance::runtime::XexExtractStatus::UnsupportedCompression)message=L"This XEX uses Normal/LZX or another unsupported compression mode.";
+  else if(result.status==alliance::runtime::XexExtractStatus::InvalidPe)message=L"Extracted data did not pass PE signature validation.";
+  else if(result.status==alliance::runtime::XexExtractStatus::MalformedBlocks)message=L"XEX Basic compression block table is malformed or truncated.";
+  else if(result.status==alliance::runtime::XexExtractStatus::ImageTooLarge)message=L"XEX image exceeds the 256 MiB safety limit.";
+  MessageBoxW(GetActiveWindow(),message,L"XEX extraction unavailable",MB_ICONWARNING);return;
+ }
+ std::wstring suggested=source.stem().wstring()+L".exe";wchar_t path[32768]{};wcsncpy_s(path,suggested.c_str(),_TRUNCATE);
+ OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=GetActiveWindow();dialog.lpstrFile=path;dialog.nMaxFile=32768;
+ dialog.lpstrFilter=L"PE executable image (*.exe)\0*.exe\0All files\0*.*\0\0";dialog.lpstrDefExt=L"exe";
+ dialog.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
+ if(!GetSaveFileNameW(&dialog))return;
+ std::ofstream out(path,std::ios::binary|std::ios::trunc);
+ if(!out||!out.write(reinterpret_cast<const char*>(result.image.data()),static_cast<std::streamsize>(result.image.size()))){
+  MessageBoxW(GetActiveWindow(),L"Failed to write the extracted PE image.",L"XEX extraction failed",MB_ICONERROR);return;
+ }
+ SetStatus(L"PE image extracted. This does not mean the Xbox game can run in Windows.");
+ MessageBoxW(GetActiveWindow(),L"PE image extracted and signature-checked. Xbox imports, relocations, PPC execution and console services are still required to run the game.",L"XEX PE extraction complete",MB_ICONINFORMATION);
+}
 static void Launch(){int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n<0||n>=(int)gItems.size()){SetStatus(L"Select a title in the library first.");return;}std::filesystem::path p=gItems[n];if(!std::filesystem::is_regular_file(p)){SetStatus(L"Selected file no longer exists.");return;}auto ext=p.extension();if(ext==L".xex"||ext==L".XEX"){std::wstring report;bool valid=InspectXex(p,report);MessageBoxW(GetActiveWindow(),report.c_str(),valid?L"XEX2 container inspection":L"XEX validation failed",valid?MB_ICONINFORMATION:MB_ICONERROR);SetStatus(valid?L"XEX2 container validated. CPU/runtime execution is not implemented yet.":L"XEX validation failed.");return;}HINSTANCE r=ShellExecuteW(GetActiveWindow(),L"open",p.c_str(),nullptr,p.parent_path().c_str(),SW_SHOWNORMAL);if((INT_PTR)r<=32){SetStatus(L"Windows failed to start this application.");return;}SetStatus(L"Launch request sent to Windows.");}
 static void Mode(const wchar_t*m){gMode=m;Save();InvalidateRect(GetActiveWindow(),nullptr,TRUE);std::wstring s=L"Dashboard theme switched: "+gMode;SetStatus(s.c_str());}
 static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM w,LPARAM l){switch(msg){
@@ -711,9 +734,9 @@ case WM_CREATE:
  gTitle=CreateFontW(27,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  {HWND b=CreateWindowW(L"BUTTON",L"XEX INSPECT",WS_CHILD|WS_VISIBLE,514,82,160,42,h,(HMENU)ID_RUNTIME,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Blades",WS_CHILD|WS_VISIBLE,24,82,150,42,h,(HMENU)ID_MODE_BLADES,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"NXE",WS_CHILD|WS_VISIBLE,184,82,150,42,h,(HMENU)ID_MODE_NXE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Metro",WS_CHILD|WS_VISIBLE,344,82,150,42,h,(HMENU)ID_MODE_METRO,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
  gList=CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LBS_NOTIFY|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,24,145,650,300,h,(HMENU)ID_LIST,nullptr,nullptr);
- {HWND b=CreateWindowW(L"BUTTON",L"+ ADD EXE / XEX",WS_CHILD|WS_VISIBLE,24,460,180,42,h,(HMENU)ID_ADD,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"▶ START GAME",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,214,460,180,42,h,(HMENU)ID_LAUNCH,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"REMOVE",WS_CHILD|WS_VISIBLE,404,460,150,42,h,(HMENU)ID_REMOVE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
+ {HWND b=CreateWindowW(L"BUTTON",L"+ ADD EXE / XEX",WS_CHILD|WS_VISIBLE,24,460,180,42,h,(HMENU)ID_ADD,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"▶ START GAME",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,214,460,180,42,h,(HMENU)ID_LAUNCH,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"REMOVE",WS_CHILD|WS_VISIBLE,404,460,150,42,h,(HMENU)ID_REMOVE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"EXTRACT PE",WS_CHILD|WS_VISIBLE,564,460,140,42,h,(HMENU)ID_RUNTIME_EXTRACT,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
  gStatus=CreateWindowW(L"STATIC",L"MY GAMES · Select a title and press START GAME (double-click also launches)",WS_CHILD|WS_VISIBLE,24,525,700,34,h,nullptr,nullptr,nullptr);SendMessageW(gList,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gStatus,WM_SETFONT,(WPARAM)gFont,TRUE);Load();return 0;
-case WM_COMMAND:switch(LOWORD(w)){case ID_LIST:if(HIWORD(w)==LBN_DBLCLK)Launch();return 0;case ID_RUNTIME:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size()){std::wstring report;bool ok=InspectXex(gItems[n],report);MessageBoxW(h,report.c_str(),ok?L"XEX2 container inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}case ID_MODE_BLADES:Mode(L"Blades");return 0;case ID_MODE_NXE:Mode(L"NXE");return 0;case ID_MODE_METRO:Mode(L"Metro");return 0;case ID_ADD:BrowseAdd();return 0;case ID_LAUNCH:Launch();return 0;case ID_REMOVE:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size()){gItems.erase(gItems.begin()+n);Refresh();Save();SetStatus(L"Removed from library.");}else SetStatus(L"Select an item to remove.");return 0;}}return 0;
+case WM_COMMAND:switch(LOWORD(w)){case ID_LIST:if(HIWORD(w)==LBN_DBLCLK)Launch();return 0;case ID_RUNTIME:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size()){std::wstring report;bool ok=InspectXex(gItems[n],report);MessageBoxW(h,report.c_str(),ok?L"XEX2 container inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}case ID_MODE_BLADES:Mode(L"Blades");return 0;case ID_MODE_NXE:Mode(L"NXE");return 0;case ID_MODE_METRO:Mode(L"Metro");return 0;case ID_ADD:BrowseAdd();return 0;case ID_LAUNCH:Launch();return 0;case ID_RUNTIME_EXTRACT:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size())ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}case ID_REMOVE:{int n=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(n>=0&&n<(int)gItems.size()){gItems.erase(gItems.begin()+n);Refresh();Save();SetStatus(L"Removed from library.");}else SetStatus(L"Select an item to remove.");return 0;}}return 0;
 case WM_ERASEBKGND:return 1;
 case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);COLORREF bg=RGB(16,22,34),accent=RGB(90,180,255);if(gMode==L"Blades"){bg=RGB(5,32,74);accent=RGB(70,190,255);}else if(gMode==L"NXE"){bg=RGB(18,55,31);accent=RGB(120,235,130);}else{bg=RGB(16,22,34);accent=RGB(125,190,255);}HBRUSH b=CreateSolidBrush(bg);FillRect(dc,&r,b);DeleteObject(b);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(244,247,255));SelectObject(dc,gTitle);const wchar_t*title=L"AllianceX360 Dashboard";TextOutW(dc,24,22,title,(int)wcslen(title));SelectObject(dc,gFont);SetTextColor(dc,accent);std::wstring sub=L"Mode: "+gMode+L"   ·   XEX2 container inspection · game execution not implemented";TextOutW(dc,24,55,sub.c_str(),(int)sub.size());HPEN pen=CreatePen(PS_SOLID,2,accent);auto old=SelectObject(dc,pen);MoveToEx(dc,24,72,nullptr);LineTo(dc,674,72);SelectObject(dc,old);DeleteObject(pen);EndPaint(h,&ps);return 0;}
 case WM_DESTROY:Save();if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);PostQuitMessage(0);return 0;
