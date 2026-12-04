@@ -1474,7 +1474,63 @@ static bool InitializeGuideInput(){return false;}
 static void PollGuideButton(HWND){ }
 #endif
 
-static void Launch(){size_t n=SelectedItemIndex();if(n==SIZE_MAX){SetStatus(L"Select a title in the library first.");return;}std::filesystem::path p=gItems[n];if(!std::filesystem::is_regular_file(p)){SetStatus(L"Selected file no longer exists.");return;}auto ext=p.extension();if(ext==L".xex"||ext==L".XEX"){std::wstring report;bool valid=InspectXex(p,report);if(valid){AppendXexMetadataReport(p,report);AppendXexImportReport(p,report);report+=L"\n\nRuntime status: metadata analysis only. Successful PE extraction does not establish that the image can boot or execute; relocations, complete import coverage, PPC instruction coverage and console services remain incomplete.";}MessageBoxW(GetActiveWindow(),report.c_str(),valid?L"XEX2 advanced analysis":L"XEX validation failed",valid?MB_ICONINFORMATION:MB_ICONERROR);SetStatus(valid?L"XEX2 advanced analysis complete. Runtime execution remains experimental.":L"XEX validation failed.");return;}HINSTANCE r=ShellExecuteW(GetActiveWindow(),L"open",p.c_str(),nullptr,p.parent_path().c_str(),SW_SHOWNORMAL);if((INT_PTR)r<=32){SetStatus(L"Windows failed to start this application.");return;}SetStatus(L"Launch request sent to Windows.");}
+static void Launch(){
+ size_t n=SelectedItemIndex();
+ if(n==SIZE_MAX){SetStatus(L"Select a title in the library first.");return;}
+ std::filesystem::path path=gItems[n];
+ if(!std::filesystem::is_regular_file(path)){SetStatus(L"Selected file no longer exists.");return;}
+ auto ext=path.extension();
+ if(ext!=L".xex"&&ext!=L".XEX"){
+  HINSTANCE r=ShellExecuteW(GetActiveWindow(),L"open",path.c_str(),nullptr,path.parent_path().c_str(),SW_SHOWNORMAL);
+  if((INT_PTR)r<=32){SetStatus(L"Windows failed to start this application.");return;}
+  SetStatus(L"Launch request sent to Windows.");return;
+ }
+ // Run a real, bounded guest boot/CPU smoke attempt instead of merely opening
+ // the metadata inspector. State is intentionally ephemeral until a persistent
+ // emulator session/window is implemented.
+ std::wstring report=L"AllianceX360 guest launch diagnostic\n\nFile: "+path.filename().wstring()+L"\n";
+ alliance::runtime::AddressSpace memory;
+ alliance::kernel::Scheduler scheduler;
+ alliance::runtime::XboxExportRegistry exports;
+ alliance::runtime::GuestImportLinker linker;
+ alliance::runtime::XexBootManager boot;
+ auto result=boot.boot(path,memory,scheduler,exports,linker);
+ auto statusName=[](alliance::runtime::BootStatus s)->const wchar_t*{
+  using S=alliance::runtime::BootStatus;
+  switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (encrypted/compressed format may be unsupported)";case S::MappingFailed:return L"PE image mapping/rebasing failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
+ };
+ report+=L"Boot pipeline: "+std::wstring(statusName(result.status))+L"\n";
+ if(result.status==alliance::runtime::BootStatus::Started){
+  wchar_t line[160]{};
+  wsprintfW(line,L"Entry point: 0x%08X\nGuest image: 0x%08X (%u bytes)\nImport thunks linked: %u\n",result.entryPoint,result.imageBase,result.imageSize,result.linkedThunks);
+  report+=line;
+  auto*thread=scheduler.thread(result.threadId);
+  alliance::runtime::PpcCore cpu;
+  constexpr uint32_t DiagnosticInstructionBudget=20000;
+  uint32_t executed=0;std::wstring stop=L"Instruction budget exhausted (diagnostic smoke-run only).";
+  if(thread){
+   thread->state=alliance::kernel::ThreadState::Ready;
+   auto*current=scheduler.schedule();
+   if(current){
+    for(;executed<DiagnosticInstructionBudget;++executed){
+     const uint32_t pc=current->context.pc;
+     auto dispatch=linker.dispatch(pc,current->context,memory);
+     if(dispatch==alliance::runtime::ImportDispatchStatus::Handled)continue;
+     if(dispatch==alliance::runtime::ImportDispatchStatus::NotImplemented){stop=L"Stopped at an unimplemented Xbox import thunk.";break;}
+     auto step=cpu.step(current->context,memory);
+     if(step.status==alliance::runtime::CpuStatus::MemoryFault){stop=L"Stopped: guest memory fault while fetching/executing PPC instruction.";break;}
+     if(step.status==alliance::runtime::CpuStatus::UnsupportedInstruction){stop=L"Stopped: unsupported PowerPC instruction.";break;}
+    }
+   }else stop=L"Scheduler had no runnable guest thread.";
+  }else stop=L"Created guest thread could not be retrieved.";
+  report+=L"Diagnostic PPC steps: "+std::to_wstring(executed)+L"\nStop reason: "+stop+L"\n\n";
+  report+=L"This is a bounded diagnostic attempt, not a sustained emulator session. Guest state is not yet retained between UI events; retail Dashboard/game compatibility is not claimed.";
+ }else{
+  report+=L"\nThe pipeline stopped before guest CPU execution. This status narrows the blocker; it does not imply the XEX is corrupt.";
+ }
+ MessageBoxW(GetActiveWindow(),report.c_str(),L"AllianceX360 guest launch diagnostic",MB_ICONINFORMATION);
+ SetStatus(result.status==alliance::runtime::BootStatus::Started?L"Guest boot smoke-test completed; see diagnostic for stop reason.":L"Guest launch blocked during boot; diagnostic explains the stage.");
+}
 static void Mode(const wchar_t*m){
  if(!m)return;
  gMode=m;
