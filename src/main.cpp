@@ -629,9 +629,9 @@ static void LayoutDashboard(HWND h){
  int x=margin;
  for(int id:{ID_MODE_BLADES,ID_MODE_NXE,ID_MODE_METRO}){HWND c=GetDlgItem(h,id);if(c){SetWindowPos(c,nullptr,x,top,modeW,42,SWP_NOZORDER);x+=modeW+gap;}}
  if(HWND c=GetDlgItem(h,ID_RUNTIME))SetWindowPos(c,nullptr,w-margin-inspectW,top,inspectW,42,SWP_NOZORDER);
- if(gSearch)SetWindowPos(gSearch,nullptr,margin,132,std::max(180,usable-170),30,SWP_NOZORDER);
- if(gSort)SetWindowPos(gSort,nullptr,w-margin-160,132,160,30,SWP_NOZORDER);
- const int listTop=374;
+ if(gSearch)SetWindowPos(gSearch,nullptr,margin,378,std::max(180,usable-170),30,SWP_NOZORDER);
+ if(gSort)SetWindowPos(gSort,nullptr,w-margin-160,378,160,30,SWP_NOZORDER);
+ const int listTop=414;
  int listBottom=std::max(listTop+70,height-190);
  if(gList)SetWindowPos(gList,nullptr,margin,listTop,usable,listBottom-listTop,SWP_NOZORDER);
  if(gDetails)SetWindowPos(gDetails,nullptr,margin,height-178,usable,30,SWP_NOZORDER);
@@ -1359,7 +1359,7 @@ case WM_COMMAND:switch(LOWORD(w)){case ID_SEARCH:if(HIWORD(w)==EN_CHANGE){Refres
 case WM_SIZE:LayoutDashboard(h);InvalidateRect(h,nullptr,FALSE);return 0;
 case WM_TIMER:if(w==1){double target=double(gCarouselIndex);double delta=target-gCarouselPosition;if(std::abs(delta)<0.015){gCarouselPosition=target;gCarouselAnimating=false;KillTimer(h,1);}else gCarouselPosition+=delta*0.24;InvalidateRect(h,nullptr,FALSE);}return 0;
 
-case WM_GETMINMAXINFO:{auto*mm=reinterpret_cast<MINMAXINFO*>(l);mm->ptMinTrackSize.x=800;mm->ptMinTrackSize.y=650;return 0;}
+case WM_GETMINMAXINFO:{auto*mm=reinterpret_cast<MINMAXINFO*>(l);mm->ptMinTrackSize.x=800;mm->ptMinTrackSize.y=720;return 0;}
 case WM_ERASEBKGND:return 1;
 case WM_CTLCOLORSTATIC:{HDC dc=(HDC)w;SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(190,224,194));return (LRESULT)(gPanelBrush?gPanelBrush:GetStockObject(BLACK_BRUSH));}
 case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:{HDC dc=(HDC)w;SetTextColor(dc,RGB(235,246,236));SetBkColor(dc,RGB(24,38,31));return (LRESULT)(gEditBrush?gEditBrush:GetStockObject(BLACK_BRUSH));}
@@ -1453,7 +1453,7 @@ case WM_PAINT:{
  SetTextColor(dc,RGB(33,62,38));const wchar_t*carouselHint=L"◀  MOVE     ENTER  OPEN     A  SELECT";TextOutW(dc,24,337,carouselHint,(int)wcslen(carouselHint));
  // The local game library remains available below the carousel.
  HBRUSH panel=CreateSolidBrush(RGB(20,34,25));HPEN border=CreatePen(PS_SOLID,1,RGB(48,86,54));oldPen=SelectObject(dc,border);HGDIOBJ oldBrush=SelectObject(dc,panel);
- RoundRect(dc,18,370,std::max(140,width-18),std::max(450,height-178),12,12);
+ RoundRect(dc,18,370,std::max(140,width-18),std::max(550,height-178),12,12);
  SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(panel);DeleteObject(border);
  SetTextColor(dc,RGB(170,215,177));const wchar_t*library=L"MY GAMES  /  LOCAL LIBRARY";TextOutW(dc,25,351,library,(int)wcslen(library));
  SetTextColor(dc,RGB(126,168,132));const wchar_t*footer=L"A  SELECT     B  BACK     START  OPTIONS";SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);TextOutW(dc,std::max(24,width-extent.cx-24),height-29,footer,(int)wcslen(footer));
