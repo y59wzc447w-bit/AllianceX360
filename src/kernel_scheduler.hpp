@@ -25,7 +25,7 @@ struct Thread {
 class Scheduler {
  std::vector<Thread> threads_;
  std::vector<KernelObject> objects_;
- uint32_t nextId_=1,currentId_=0,nextHandle_=0x100;
+ uint32_t nextId_=1,currentId_=0,lastScheduledId_=0,nextHandle_=0x100;
  Thread* find(uint32_t id){for(auto& t:threads_)if(t.id==id)return &t;return nullptr;}
  KernelObject* object(uint32_t h){for(auto&o:objects_)if(o.handle==h)return &o;return nullptr;}
  bool pendingWait(const Thread& t)const{return t.state==ThreadState::Waiting||(t.state==ThreadState::Suspended&&t.suspendedFrom==ThreadState::Waiting);}
@@ -42,11 +42,11 @@ public:
  bool resume(uint32_t id){auto*t=find(id);if(!t||t->state!=ThreadState::Suspended)return false;t->state=(t->suspendedFrom==ThreadState::Running)?ThreadState::Ready:t->suspendedFrom;t->suspendedFrom=ThreadState::Ready;return true;}
  bool terminate(uint32_t id){auto*t=find(id);if(!t||t->state==ThreadState::Terminated)return false;t->state=ThreadState::Terminated;t->waitHandle=0;t->waitTicks=0;for(auto&o:objects_)if(o.type==ObjectType::Mutex&&o.owner==id){o.owner=0;if(auto*next=oldestWaiter(o.handle)){o.owner=next->id;wake(*next);}}if(currentId_==id)currentId_=0;return true;}
  Thread* schedule(){
-  uint32_t previous=currentId_;if(auto*cur=find(currentId_);cur&&cur->state==ThreadState::Running)cur->state=ThreadState::Ready;
+  uint32_t previous=lastScheduledId_;if(auto*cur=find(currentId_);cur&&cur->state==ThreadState::Running)cur->state=ThreadState::Ready;
   uint32_t bestPriority=UINT32_MAX;for(auto&t:threads_)if(t.state==ThreadState::Ready)bestPriority=std::min(bestPriority,t.priority);
   Thread*best=nullptr;for(auto&t:threads_)if(t.state==ThreadState::Ready&&t.priority==bestPriority&&t.id>previous&&(!best||t.id<best->id))best=&t;
   if(!best)for(auto&t:threads_)if(t.state==ThreadState::Ready&&t.priority==bestPriority&&(!best||t.id<best->id))best=&t;
-  if(best){best->state=ThreadState::Running;currentId_=best->id;}else currentId_=0;return best;
+  if(best){best->state=ThreadState::Running;currentId_=best->id;lastScheduledId_=best->id;}else currentId_=0;return best;
  }
  Thread* current(){return find(currentId_);}
  size_t count()const{return threads_.size();}
