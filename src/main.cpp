@@ -679,9 +679,9 @@ public:
 };
 }
 
-// XEX2 import-library directory parser and an explicit Xbox export registry.
-// Ordinals are retained as encoded by the XEX table; no guessed ordinal names
-// or host DLL addresses are substituted for console services.
+// XEX2 import-library directory parser and explicit Xbox export registry.
+// The import table contains guest virtual addresses of PE import descriptors;
+// descriptor contents are decoded only after the image is mapped.
 namespace alliance::runtime {
 struct XexImport {
  uint32_t recordAddress=0; // Guest virtual address of the import descriptor.
@@ -835,7 +835,7 @@ public:
   return result;
  }
 };
-enum class ImportLinkStatus:uint8_t{Linked,NoFunctionThunks,InvalidImportRecords,AddressNotMapped,MemoryError};
+enum class ImportLinkStatus:uint8_t{Linked,NoFunctionThunks,UnsupportedDataImports,InvalidImportRecords,AddressNotMapped,MemoryError};
 struct ImportBinding {
  std::string library,name;
  uint16_t ordinal=0;
@@ -858,7 +858,7 @@ public:
   std::vector<ImportBinding> pending;
   try{
    for(const auto&lib:imports.libraries)for(const auto&imp:lib.imports){
-    if(!imp.isFunction||!imp.thunkAddress)continue;
+    if(!imp.isFunction||!imp.thunkAddress)return ImportLinkStatus::UnsupportedDataImports;
     const auto*e=exports.resolve(lib.name,imp.ordinal);
     if(e&&e->isVariable)return ImportLinkStatus::InvalidImportRecords;
     if(!memory.contains(imp.thunkAddress,4))return ImportLinkStatus::AddressNotMapped;
@@ -870,6 +870,9 @@ public:
   std::unordered_map<uint32_t,std::array<uint8_t,4>> originals;
   std::vector<uint32_t> patched;
   try{
+   patched.reserve(pending.size());
+   bindings_.reserve(bindings_.size()+pending.size());
+   originalInstructions_.reserve(originalInstructions_.size()+pending.size());
    for(const auto&b:pending){
     if(bindings_.count(b.guestAddress)||nextBindings.count(b.guestAddress))return ImportLinkStatus::InvalidImportRecords;
     std::array<uint8_t,4> old{};if(!memory.read(b.guestAddress,old.data(),old.size()))return ImportLinkStatus::AddressNotMapped;
@@ -884,9 +887,16 @@ public:
    }
    patched.push_back(b.guestAddress);
   }
-  for(auto&entry:nextBindings)bindings_.emplace(entry.first,std::move(entry.second));
-  for(auto&entry:originals)originalInstructions_.emplace(entry.first,entry.second);
+  bindings_.merge(nextBindings);
+  originalInstructions_.merge(originals);
   return ImportLinkStatus::Linked;
+ }
+ bool unlink(AddressSpace&memory){
+  bool restored=true;
+  for(const auto&entry:originalInstructions_)
+   if(!memory.write(entry.first,entry.second.data(),entry.second.size()))restored=false;
+  if(restored){bindings_.clear();originalInstructions_.clear();}
+  return restored;
  }
  bool registerHandler(const std::string&library,uint16_t ordinal,Handler handler){
   if(library.empty()||!handler)return false;
