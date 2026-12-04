@@ -1079,6 +1079,15 @@ public:
   context.pc=context.lr;return ImportDispatchStatus::Handled;
  }
  size_t thunkCount()const{return bindings_.size();}
+ size_t implementedThunkCount()const{
+  size_t count=0;
+  for(const auto&entry:bindings_){
+   const auto&binding=entry.second;
+   if(binding.known&&handlers_.find(key(binding.library,binding.ordinal))!=handlers_.end())++count;
+  }
+  return count;
+ }
+ size_t unimplementedThunkCount()const{return thunkCount()-implementedThunkCount();}
 };
 
 // First native Xbox kernel services. These handlers use the PPC ABI (r3 is
