@@ -71,7 +71,7 @@ The static-library directory begins at `0x1AB8`, has size `0x104`, and contains 
 - `XGRAPHC`
 - `XHV`
 
-The parser recognizes the static-library directory using optional-header key `0x000200FF`. The neighboring key `0x000183FF` points to the original PE name (`dash.exe`), while `0x00018002` is checksum/timestamp metadata and is not a directory pointer. and reads its 16-byte records with bounds checks. These names identify linked subsystem/library families; they are not proof that corresponding runtime services are implemented.
+The parser recognizes the original PE name through optional-header key `0x000183FF` and the static-library directory through `0x000200FF`. For this image, the original PE name is `dash.exe`. The neighboring key `0x00018002` is checksum/timestamp metadata and is not a directory pointer. and reads its 16-byte records with bounds checks. These names identify linked subsystem/library families; they are not proof that corresponding runtime services are implemented.
 
 ## AES primitive groundwork
 
