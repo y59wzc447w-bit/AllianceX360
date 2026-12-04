@@ -1374,10 +1374,16 @@ case WM_TIMER:
   WORD buttons=state.Gamepad.wButtons;WORD pressed=WORD(buttons&~gPreviousControllerButtons);gPreviousControllerButtons=buttons;
   bool left=(pressed&XINPUT_GAMEPAD_DPAD_LEFT)!=0||state.Gamepad.sThumbLX<-18000;
   bool right=(pressed&XINPUT_GAMEPAD_DPAD_RIGHT)!=0||state.Gamepad.sThumbLX>18000;
+  bool up=(pressed&XINPUT_GAMEPAD_DPAD_UP)!=0||state.Gamepad.sThumbLY>18000;
+  bool down=(pressed&XINPUT_GAMEPAD_DPAD_DOWN)!=0||state.Gamepad.sThumbLY<-18000;
   if(left||right){gCarouselIndex=(gCarouselIndex+(right?1:4))%5;gCarouselAnimating=true;SetTimer(h,1,16,nullptr);InvalidateRect(h,nullptr,FALSE);}
-  if(pressed&XINPUT_GAMEPAD_A){if(gCarouselIndex==0){SetFocus(gList);SetStatus(L"Games selected — controller A confirmed.");}else if(gCarouselIndex==1)SetStatus(L"SOCIAL selected. Xbox network services are not implemented.");else if(gCarouselIndex==2)SetStatus(L"MUSIC selected. Playback is not implemented.");else if(gCarouselIndex==3)SetStatus(L"VIDEO selected. Playback is not implemented.");else SetStatus(L"SYSTEM selected. Settings are coming next.");}
-  if(pressed&XINPUT_GAMEPAD_B){SetFocus(gList);SetStatus(L"Back: focused local game library.");}
-  if(pressed&XINPUT_GAMEPAD_START)SetStatus(L"Dashboard options: use keyboard shortcuts or select a library action.");
+  if(up||down){int count=(int)SendMessageW(gList,LB_GETCOUNT,0,0);if(count>0){int cur=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(cur<0)cur=0;else cur=(cur+(down?1:count-1))%count;SendMessageW(gList,LB_SETCURSEL,cur,0);SetFocus(gList);UpdateSelectionInfo();InvalidateRect(gList,nullptr,FALSE);}}
+  if(pressed&XINPUT_GAMEPAD_A){if(gCarouselIndex==0){if(SendMessageW(gList,LB_GETCURSEL,0,0)>=0)Launch();else{SetFocus(gList);SetStatus(L"Choose a title in the local library.");}}else if(gCarouselIndex==1)SetStatus(L"SOCIAL selected. Xbox network services are not implemented.");else if(gCarouselIndex==2)SetStatus(L"MUSIC selected. Playback is not implemented.");else if(gCarouselIndex==3)SetStatus(L"VIDEO selected. Playback is not implemented.");else SetStatus(L"SYSTEM selected. Settings are coming next.");}
+  if(pressed&XINPUT_GAMEPAD_B){SetFocus(h);SetStatus(L"Back: dashboard carousel focused.");}
+  if(pressed&XINPUT_GAMEPAD_X){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok)AppendXexImportReport(gItems[n],report);MessageBoxW(h,report.c_str(),ok?L"XEX inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"X: select an XEX title first.");}
+  if(pressed&XINPUT_GAMEPAD_Y){size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Y: select an XEX title first.");}
+  if(pressed&XINPUT_GAMEPAD_START)SetStatus(L"Options: refresh library with F5 or use dashboard actions.");
+  if(pressed&XINPUT_GAMEPAD_BACK){Refresh();UpdateSelectionInfo();SetStatus(L"Library refreshed (controller View/Back).");}
   return 0;
  }return 0;
 
