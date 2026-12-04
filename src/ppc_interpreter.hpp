@@ -84,6 +84,19 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
       }
       break;
     }
+    case 16: { // bc / bcl (conditional relative/absolute)
+      const uint32_t bo = (insn >> 21) & 31u;
+      const uint32_t bi = (insn >> 16) & 31u;
+      int32_t disp = static_cast<int32_t>(insn & 0x0000fffcu);
+      if (disp & 0x00008000) disp |= static_cast<int32_t>(0xffff0000u);
+      const bool taken = BranchCondition(s, bo, bi);
+      if (insn & 1u) s.lr = nextPc;
+      s.pc = taken ? ((insn & 2u) ? static_cast<uint32_t>(disp)
+                                  : oldPc + static_cast<uint32_t>(disp))
+                    : nextPc;
+      ++s.instructions;
+      return StepStatus::Ok;
+    }
     case 18: { // b / bl, AA=0 only (branch displacement sign-extended)
       int32_t disp = static_cast<int32_t>(insn & 0x03fffffcu);
       if (disp & 0x02000000) disp |= static_cast<int32_t>(0xfc000000u);
