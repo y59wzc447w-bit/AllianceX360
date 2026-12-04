@@ -563,22 +563,30 @@ static void BrowseAdd(){wchar_t p[32768]{};OPENFILENAMEW o{};o.lStructSize=sizeo
  std::wstring first=p;wchar_t*cur=p+first.size()+1;if(!*cur){if(std::find(gItems.begin(),gItems.end(),first)==gItems.end())gItems.push_back(first);}else{while(*cur){std::wstring full=first+L"\\"+cur;if(std::find(gItems.begin(),gItems.end(),full)==gItems.end())gItems.push_back(full);cur+=wcslen(cur)+1;}}
  Refresh();Save();SetStatus(L"Added to saved library. Select an item and press LAUNCH.");
 }
-// Defensive XEX2 metadata parser. It validates the fixed header, typed optional
-// headers and security-info envelope. Decryption/decompression and PE mapping are
-// deliberately separate stages; this parser never marks raw XEX bytes executable.
+// Defensive XEX2 metadata parser plus a deliberately limited PE extractor.
+// Supported extraction: unencrypted XEX2 with no compression or Basic zero-fill
+// compression. Retail AES and Normal/LZX compression are reported as unsupported.
 namespace alliance::runtime {
 struct XexMetadata{
  uint32_t moduleFlags=0,fileDataOffset=0,securityInfoOffset=0,entryPoint=0;
  uint32_t imageSize=0,loadAddress=0,pageDescriptorCount=0;
- uint32_t fileFormatInfoOffset=0,encryptionType=0,compressionType=0;
+ uint32_t fileFormatInfoOffset=0,fileFormatInfoSize=0,encryptionType=0,compressionType=0;
  bool hasEntryPoint=false,hasFileFormatInfo=false;
  uint32_t optionalHeaders=0;uint64_t fileSize=0;
 };
 enum class XexLoadStatus:uint8_t{Ok,IoError,TooSmall,BadMagic,HeaderBounds,SecurityBounds,OptionalHeaderBounds,MissingEntryPoint,UnsupportedEncryption,UnsupportedCompression,UnsupportedLayout};
 struct XexLoadResult{XexLoadStatus status=XexLoadStatus::IoError;XexMetadata metadata{};};
+enum class XexExtractStatus:uint8_t{Success,InvalidXex,UnsupportedEncryption,UnsupportedCompression,MalformedBlocks,ImageTooLarge,IoError,InvalidPe};
+struct XexExtractResult{XexExtractStatus status=XexExtractStatus::InvalidXex;std::vector<uint8_t> image;};
 class XexLoader{
+ static constexpr uint32_t MaxImageSize=256u*1024u*1024u;
  static uint32_t be32(const uint8_t*p){return(uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
  static bool readAt(std::ifstream&f,uint64_t offset,void*out,size_t n,uint64_t size){if(offset>size||n>size-offset)return false;f.clear();f.seekg(static_cast<std::streamoff>(offset));f.read(static_cast<char*>(out),static_cast<std::streamsize>(n));return f.gcount()==static_cast<std::streamsize>(n);}
+ static bool validPe(const std::vector<uint8_t>&v){
+  if(v.size()<0x40||v[0]!='M'||v[1]!='Z')return false;
+  uint32_t pe=uint32_t(v[0x3c])|(uint32_t(v[0x3d])<<8)|(uint32_t(v[0x3e])<<16)|(uint32_t(v[0x3f])<<24);
+  return pe<=v.size()&&v.size()-pe>=4&&v[pe]=='P'&&v[pe+1]=='E'&&v[pe+2]==0&&v[pe+3]==0;
+ }
 public:
  XexLoadResult inspect(const std::filesystem::path&path)const{
   std::ifstream f(path,std::ios::binary);if(!f)return{XexLoadStatus::IoError,{}};
@@ -588,12 +596,11 @@ public:
   if(std::memcmp(h,"XEX2",4)!=0)return{XexLoadStatus::BadMagic,{}};
   m.moduleFlags=be32(h+4);m.fileDataOffset=be32(h+8);m.securityInfoOffset=be32(h+16);m.optionalHeaders=be32(h+20);
   const uint64_t tableEnd=0x18ull+uint64_t(m.optionalHeaders)*8ull;
-  if(m.optionalHeaders>4096||tableEnd>m.fileSize||(m.fileDataOffset&&m.fileDataOffset>=m.fileSize))return{XexLoadStatus::HeaderBounds,m};
+  if(m.optionalHeaders>4096||tableEnd>m.fileSize||!m.fileDataOffset||m.fileDataOffset>=m.fileSize)return{XexLoadStatus::HeaderBounds,m};
   if(!m.securityInfoOffset||uint64_t(m.securityInfoOffset)+0x184ull>m.fileSize)return{XexLoadStatus::SecurityBounds,m};
   uint8_t sec[0x184]{};if(!readAt(f,m.securityInfoOffset,sec,sizeof sec,m.fileSize))return{XexLoadStatus::SecurityBounds,m};
   const uint32_t secHeaderSize=be32(sec),secImageSize=be32(sec+4);
   m.imageSize=secImageSize;m.loadAddress=be32(sec+0x110);m.pageDescriptorCount=be32(sec+0x180);
-  // Security header size must cover the fixed fields and descriptor array.
   const uint64_t descriptorBytes=uint64_t(m.pageDescriptorCount)*0x18ull;
   if(secHeaderSize<0x184||secHeaderSize>m.fileSize-m.securityInfoOffset||descriptorBytes>secHeaderSize-0x184ull)
    return{XexLoadStatus::SecurityBounds,m};
@@ -603,11 +610,11 @@ public:
    uint8_t pair[8];if(!readAt(f,0x18ull+uint64_t(i)*8,pair,8,m.fileSize))return{XexLoadStatus::IoError,m};
    uint32_t key=be32(pair),value=be32(pair+4),kind=key&0xffu;
    if(key==0x00010100u){m.entryPoint=value;m.hasEntryPoint=true;}
-   // 0x000003FF: length-prefixed file-format-info structure.
    if(key==0x000003ffu){
     m.fileFormatInfoOffset=value;m.hasFileFormatInfo=true;
     uint8_t info[8];if(!readAt(f,value,info,sizeof info,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
-    uint32_t infoSize=be32(info);if(infoSize<8||uint64_t(value)+infoSize>m.fileSize)return{XexLoadStatus::OptionalHeaderBounds,m};
+    m.fileFormatInfoSize=be32(info);
+    if(m.fileFormatInfoSize<8||uint64_t(value)+m.fileFormatInfoSize>m.fileSize)return{XexLoadStatus::OptionalHeaderBounds,m};
     m.encryptionType=(uint32_t(info[4])<<8)|info[5];m.compressionType=(uint32_t(info[6])<<8)|info[7];
    }else if(kind!=0&&kind!=1&&kind!=0xff){
     uint64_t bytes=uint64_t(kind)*4;if(uint64_t(value)+bytes>m.fileSize)return{XexLoadStatus::OptionalHeaderBounds,m};
@@ -619,8 +626,36 @@ public:
   if(!m.hasEntryPoint)return{XexLoadStatus::MissingEntryPoint,m};
   if(m.hasFileFormatInfo&&m.encryptionType>1)return{XexLoadStatus::UnsupportedEncryption,m};
   if(m.hasFileFormatInfo&&m.compressionType>2)return{XexLoadStatus::UnsupportedCompression,m};
-  // Basic/normal compression and encrypted retail images require AES/LZX stages.
   return{XexLoadStatus::UnsupportedLayout,m};
+ }
+ XexExtractResult extractBaseImage(const std::filesystem::path&path)const{
+  auto parsed=inspect(path);if(parsed.status==XexLoadStatus::IoError)return{XexExtractStatus::IoError,{}};
+  if(parsed.status!=XexLoadStatus::UnsupportedLayout)return{XexExtractStatus::InvalidXex,{}};
+  const auto&m=parsed.metadata;
+  if(!m.hasFileFormatInfo)return{XexExtractStatus::InvalidXex,{}};
+  if(m.imageSize>MaxImageSize)return{XexExtractStatus::ImageTooLarge,{}};
+  if(m.encryptionType!=0)return{XexExtractStatus::UnsupportedEncryption,{}};
+  if(m.compressionType>1)return{XexExtractStatus::UnsupportedCompression,{}};
+  std::ifstream f(path,std::ios::binary);if(!f)return{XexExtractStatus::IoError,{}};
+  std::vector<uint8_t> out;try{out.assign(m.imageSize,0);}catch(...){return{XexExtractStatus::ImageTooLarge,{}};}
+  uint64_t input=m.fileDataOffset;size_t output=0;
+  if(m.compressionType==0){
+   if(!readAt(f,input,out.data(),out.size(),m.fileSize))return{XexExtractStatus::MalformedBlocks,{}};
+  }else{
+   // Basic compression metadata is an array of {compressed_size, zero_fill_size}.
+   if(m.fileFormatInfoSize<16||(m.fileFormatInfoSize-8)%8)return{XexExtractStatus::MalformedBlocks,{}};
+   const uint32_t blocks=(m.fileFormatInfoSize-8)/8;
+   for(uint32_t i=0;i<blocks;++i){
+    uint8_t pair[8];if(!readAt(f,uint64_t(m.fileFormatInfoOffset)+8ull+uint64_t(i)*8,pair,8,m.fileSize))return{XexExtractStatus::MalformedBlocks,{}};
+    uint32_t dataSize=be32(pair),zeroSize=be32(pair+4);
+    if(uint64_t(dataSize)+zeroSize>out.size()-output)return{XexExtractStatus::MalformedBlocks,{}};
+    if(dataSize){if(!readAt(f,input,out.data()+output,dataSize,m.fileSize))return{XexExtractStatus::MalformedBlocks,{}};input+=dataSize;output+=dataSize;}
+    output+=zeroSize; // output buffer was zero-initialized
+   }
+   if(output!=out.size())return{XexExtractStatus::MalformedBlocks,{}};
+  }
+  if(!validPe(out))return{XexExtractStatus::InvalidPe,{}};
+  return{XexExtractStatus::Success,std::move(out)};
  }
 };
 }
