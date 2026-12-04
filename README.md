@@ -11,11 +11,13 @@ The project is being developed incrementally: XEX2 metadata inspection, import-l
 - Guest virtual address space, bounded guest heap, and PE mapping groundwork
 - Partial PowerPC interpreter and execution loop
 - Kernel/XAM export ordinal metadata and a small set of explicit kernel handlers
-- Win32 dashboard shell with an NXE-inspired green theme, custom-drawn library rows, searchable/sortable game list, and keyboard navigation
+- Win32 dashboard shell with an animated NXE-inspired perspective tile carousel, luminous green scene/floor treatment, custom-drawn library rows, searchable/sortable game list, and keyboard category navigation
 - XEX inspection and PE extraction tools
 - Windows x64 CI builds
 
 ## Dashboard shell controls
+
+The dashboard now includes a first-pass five-category carousel (`Games`, `Social`, `Music`, `Video`, `System`). Use `Left`/`Right` to move the focus and `Enter` to open/activate the focused category. The carousel animation and scene are custom GDI drawings; they are an original approximation of the visual reference, not the original Xbox dashboard renderer or assets. `Games` moves focus to the local library; the other categories currently report that their services are not implemented.
 
 The current Win32 shell defaults to the NXE-inspired theme. The local library supports adding `.exe`/`.xex` files, filtering, sorting, selecting, removing, and inspecting entries. Keyboard shortcuts: `Up`/`Down` to move through the library, `Enter` to activate the selected item, `Delete` to remove it, `Ctrl+O` to add files, `F1` to inspect XEX metadata/imports, `F2` to attempt supported PE extraction, and `F5` to refresh the library. These controls operate the current shell; they do not imply native Xbox 360 controller support or that XEX execution is complete.
 
