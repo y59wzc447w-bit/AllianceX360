@@ -55,10 +55,10 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
       s.gpr[rt] = base() + (static_cast<uint32_t>(imm) << 16);
       break;
     case 24: // ori
-      s.gpr[rt] = s.gpr[rt] | (insn & 0xffffu);
+      s.gpr[ra] = s.gpr[rt] | (insn & 0xffffu);
       break;
     case 25: // oris
-      s.gpr[rt] = s.gpr[rt] | ((insn & 0xffffu) << 16);
+      s.gpr[ra] = s.gpr[rt] | ((insn & 0xffffu) << 16);
       break;
     case 32: // lwz
     case 33: { // lwzu
