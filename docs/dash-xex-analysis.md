@@ -73,9 +73,15 @@ The static-library directory begins at `0x1AB8`, has size `0x104`, and contains 
 
 These names identify linked subsystem/library families; they are not proof that corresponding runtime services are implemented.
 
+## AES primitive groundwork
+
+AllianceX360 now has an isolated Windows CNG AES-128-CBC primitive in `src/xex_crypto.hpp`. It accepts a caller-provided 16-byte AES key and IV, rejects non-block-aligned input, disables padding, and returns output only when the decrypted byte count matches the input size. It does not derive console keys, decrypt the XEX security-header key, or apply an assumed XEX page/IV scheme.
+
+A NIST AES-128-CBC known-answer vector and malformed-input rejection check are registered as the `AllianceX360.AES128CBC` CTest. Windows CI now invokes CTest after building. The test has been added to CI, but no successful CI run has yet been observed for this commit.
+
 ## Work required before the dashboard can boot
 
-1. Add an explicit crypto-provider boundary for authorized key material and XEX AES-CBC processing; never embed console secrets or assume the encrypted session key can be recovered from public header metadata alone.
+1. Integrate the AES primitive only after the XEX key derivation, page boundaries, IV/reset rules, and integrity checks are verified against documented format behavior. Never embed console secrets or assume the encrypted session key can be recovered from public header metadata alone.
 2. Implement and test the XEX Normal-compression block-chain reader and a standalone LZX decoder (window size is 1 MiB for this Dashboard file).
 3. Extract and validate the PE image, then map it at the guest load address.
 4. Read each import record at its guest descriptor address and decode library/type/ordinal/thunk information.
