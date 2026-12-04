@@ -1576,8 +1576,13 @@ case WM_KEYDOWN:{
 }
 case WM_PAINT:{
  PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r{};GetClientRect(h,&r);int width=r.right,height=r.bottom;
- // Luminous green-to-white atmosphere and dark reflective floor.
- for(int y=0;y<height;y+=3){double t=double(y)/std::max(1,height);int red=int(245-218*t),green=int(251-188*t),blue=int(241-208*t);HBRUSH b=CreateSolidBrush(RGB(red,green,blue));RECT band{0,y,width,std::min(height,y+3)};FillRect(dc,&band,b);DeleteObject(b);}
+ // Theme palettes are dashboard-only; the library/runtime remains unchanged.
+ COLORREF accent=gMode==L"Blades"?RGB(30,145,220):(gMode==L"Metro"?RGB(0,164,190):RGB(116,224,43));
+ COLORREF accentDark=gMode==L"Blades"?RGB(18,75,145):(gMode==L"Metro"?RGB(0,88,112):RGB(45,112,48));
+ COLORREF topColor=gMode==L"Blades"?RGB(232,244,255):(gMode==L"Metro"?RGB(230,250,250):RGB(245,251,241));
+ COLORREF floorColor=gMode==L"Blades"?RGB(12,20,36):(gMode==L"Metro"?RGB(8,28,32):RGB(18,21,20));
+ // Theme-specific atmosphere and reflective floor.
+ for(int y=0;y<height;y+=3){double t=double(y)/std::max(1,height);int red=int(GetRValue(topColor)*(1.0-t)+GetRValue(floorColor)*t),green=int(GetGValue(topColor)*(1.0-t)+GetGValue(floorColor)*t),blue=int(GetBValue(topColor)*(1.0-t)+GetBValue(floorColor)*t);HBRUSH b=CreateSolidBrush(RGB(red,green,blue));RECT band{0,y,width,std::min(height,y+3)};FillRect(dc,&band,b);DeleteObject(b);}
  int horizon=330;HPEN horizonPen=CreatePen(PS_SOLID,1,RGB(165,202,162));HGDIOBJ oldPen=SelectObject(dc,horizonPen);MoveToEx(dc,0,horizon,nullptr);LineTo(dc,width,horizon);SelectObject(dc,oldPen);DeleteObject(horizonPen);
  for(int y=horizon+1;y<height;y+=5){int shade=std::min(95,18+(y-horizon)/3);HBRUSH b=CreateSolidBrush(RGB(shade,shade+3,shade+2));RECT band{0,y,width,std::min(height,y+5)};FillRect(dc,&band,b);DeleteObject(b);}
  // Soft floor perspective lines.
@@ -1597,9 +1602,9 @@ case WM_PAINT:{
   double distance=std::abs(relative);int size=int(158.0-std::min(1.0,distance)*53.0);
   int cx=width/2+int(relative*190.0),cy=226+int(distance*20.0);
   int left=cx-size/2,top=cy-size/2;
-  COLORREF face=i==gCarouselIndex?RGB(116,224,43):RGB(71,165,47);
+  COLORREF face=i==gCarouselIndex?accent:accentDark;
   POINT pts[4]={{left+10,top},{left+size,top+8},{left+size-10,top+size},{left,top+size-8}};
-  HBRUSH tile=CreateSolidBrush(face);HPEN edge=CreatePen(PS_SOLID,i==gCarouselIndex?4:2,i==gCarouselIndex?RGB(239,255,207):RGB(45,112,48));
+  HBRUSH tile=CreateSolidBrush(face);HPEN edge=CreatePen(PS_SOLID,i==gCarouselIndex?4:2,i==gCarouselIndex?RGB(245,255,255):accentDark);
   oldPen=SelectObject(dc,edge);HGDIOBJ oldBrush=SelectObject(dc,tile);Polygon(dc,pts,4);SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(tile);DeleteObject(edge);
   const wchar_t* icon=gCarouselIcons[i];
   HFONT iconFont=CreateFontW(size/2,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
@@ -1610,10 +1615,10 @@ case WM_PAINT:{
  }
  SetTextColor(dc,RGB(33,62,38));const wchar_t*carouselHint=L"◀  MOVE     ENTER  OPEN     A  SELECT";TextOutW(dc,24,337,carouselHint,(int)wcslen(carouselHint));
  // The local game library remains available below the carousel.
- HBRUSH panel=CreateSolidBrush(RGB(20,34,25));HPEN border=CreatePen(PS_SOLID,1,RGB(48,86,54));oldPen=SelectObject(dc,border);HGDIOBJ oldBrush=SelectObject(dc,panel);
+ HBRUSH panel=CreateSolidBrush(floorColor);HPEN border=CreatePen(PS_SOLID,1,accentDark);oldPen=SelectObject(dc,border);HGDIOBJ oldBrush=SelectObject(dc,panel);
  RoundRect(dc,18,370,std::max(140,width-18),std::max(550,height-178),12,12);
  SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(panel);DeleteObject(border);
- SetTextColor(dc,RGB(170,215,177));const wchar_t*library=L"MY GAMES  /  LOCAL LIBRARY";TextOutW(dc,25,351,library,(int)wcslen(library));
+ SetTextColor(dc,accent);const wchar_t*library=L"MY GAMES  /  LOCAL LIBRARY";TextOutW(dc,25,351,library,(int)wcslen(library));
  SetTextColor(dc,RGB(126,168,132));const wchar_t*footer=L"A  SELECT     B  BACK     START  OPTIONS";SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);TextOutW(dc,std::max<int>(24,static_cast<int>(width)-extent.cx-24),height-29,footer,(int)wcslen(footer));
  EndPaint(h,&ps);return 0;
 }
