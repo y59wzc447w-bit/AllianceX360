@@ -1301,7 +1301,20 @@ public:
   if(inspected.status!=XexLoadStatus::UnsupportedLayout||!inspected.metadata.hasEntryPoint)
    return{BootStatus::InvalidXex};
   const auto extracted=loader_.extractBaseImage(path);
-  if(extracted.status!=XexExtractStatus::Success)return{BootStatus::ExtractionFailed};
+  if(extracted.status!=XexExtractStatus::Success){
+   // Preserve the extractor's concrete diagnosis all the way to the UI.
+   switch(extracted.status){
+    case XexExtractStatus::UnsupportedEncryption:return{BootStatus::UnsupportedEncryption};
+    case XexExtractStatus::UnsupportedCompression:return{BootStatus::UnsupportedCompression};
+    case XexExtractStatus::MalformedBlocks:return{BootStatus::MalformedCompression};
+    case XexExtractStatus::ImageTooLarge:return{BootStatus::ImageTooLarge};
+    case XexExtractStatus::IoError:return{BootStatus::ExtractionIoError};
+    case XexExtractStatus::InvalidPe:return{BootStatus::InvalidExtractedPe};
+    case XexExtractStatus::InvalidXex:return{BootStatus::InvalidXex};
+    case XexExtractStatus::Success:break;
+   }
+   return{BootStatus::ExtractionFailed};
+  }
   PeImageMapper mapper;
   const auto mapped=mapper.map(extracted.image,inspected.metadata.loadAddress,memory);
   if(mapped.status!=PeMapStatus::Mapped)return{BootStatus::MappingFailed};
