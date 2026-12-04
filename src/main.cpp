@@ -23,6 +23,11 @@
 #include "xbox_export_tables.hpp"
 #include "xex_crypto.hpp"
 #include "xex_security.hpp"
+#if defined(ALLIANCE_HAS_GAMEINPUT)
+#include <v4/GameInput.h>
+using AllianceGameInput = GameInput::v4::IGameInput;
+using AllianceGameInputReading = GameInput::v4::IGameInputReading;
+#endif
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
@@ -1345,13 +1350,54 @@ static void ExportXexPe(const std::filesystem::path& source){
  SetStatus(L"PE image extracted. This does not mean the Xbox game can run in Windows.");
  MessageBoxW(GetActiveWindow(),L"PE image extracted and signature-checked. Xbox imports, relocations, PPC execution and console services are still required to run the game.",L"XEX PE extraction complete",MB_ICONINFORMATION);
 }
+
+#if defined(ALLIANCE_HAS_GAMEINPUT)
+static AllianceGameInput* gGameInput=nullptr;
+static GameInput::v4::GameInputSystemButtons gPreviousSystemButtons=GameInput::v4::GameInputSystemButtonNone;
+static bool InitializeGuideInput(){return SUCCEEDED(GameInput::v4::GameInputCreate(&gGameInput));}
+static void ShowGuideQuickMenu(HWND owner){
+ HMENU menu=CreatePopupMenu();if(!menu){SetStatus(L"Guide Quick Menu could not be created.");return;}
+ AppendMenuW(menu,MF_STRING,1,L"Open game library");
+ AppendMenuW(menu,MF_STRING,2,L"Refresh library");
+ AppendMenuW(menu,MF_STRING,3,L"Controller status");
+ AppendMenuW(menu,MF_STRING,4,L"Runtime capabilities");
+ AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+ AppendMenuW(menu,MF_STRING,5,L"Close Quick Menu");
+ POINT pt{};GetCursorPos(&pt);SetForegroundWindow(owner);
+ UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON|TPM_NONOTIFY,pt.x,pt.y,0,owner,nullptr);DestroyMenu(menu);
+ switch(choice){
+  case 1:SetFocus(gList);SetStatus(L"Guide Quick Menu: game library focused.");break;
+  case 2:Refresh();UpdateSelectionInfo();SetStatus(L"Guide Quick Menu: library refreshed.");break;
+  case 3:SetStatus(gControllerIndex==DWORD(-1)?L"Controller status: no XInput gamepad currently detected.":L"Controller status: XInput gamepad connected; Guide captured through GameInput v4.");break;
+  case 4:SetStatus(L"Runtime: dashboard + XEX inspection/PE extraction; native Xbox XEX execution is not implemented.");break;
+  default:SetStatus(L"Guide Quick Menu closed.");break;
+ }
+}
+static void PollGuideButton(HWND owner){
+ if(!gGameInput)return;
+ AllianceGameInputReading* reading=nullptr;
+ if(FAILED(gGameInput->GetCurrentReading(GameInput::v4::GameInputKindSystemButton,nullptr,&reading))||!reading)return;
+ GameInput::v4::GameInputSystemButtons buttons=GameInput::v4::GameInputSystemButtonNone;
+ if(reading->GetSystemButtonState(&buttons)){
+  const bool guide=(buttons&GameInput::v4::GameInputSystemButtonGuide)!=0;
+  const bool wasGuide=(gPreviousSystemButtons&GameInput::v4::GameInputSystemButtonGuide)!=0;
+  gPreviousSystemButtons=buttons;
+  if(guide&&!wasGuide)ShowGuideQuickMenu(owner);
+ }
+ reading->Release();
+}
+#else
+static bool InitializeGuideInput(){return false;}
+static void PollGuideButton(HWND){ }
+#endif
+
 static void Launch(){size_t n=SelectedItemIndex();if(n==SIZE_MAX){SetStatus(L"Select a title in the library first.");return;}std::filesystem::path p=gItems[n];if(!std::filesystem::is_regular_file(p)){SetStatus(L"Selected file no longer exists.");return;}auto ext=p.extension();if(ext==L".xex"||ext==L".XEX"){std::wstring report;bool valid=InspectXex(p,report);if(valid){AppendXexMetadataReport(p,report);AppendXexImportReport(p,report);report+=L"\n\nRuntime status: metadata analysis only. Successful PE extraction does not establish that the image can boot or execute; relocations, complete import coverage, PPC instruction coverage and console services remain incomplete.";}MessageBoxW(GetActiveWindow(),report.c_str(),valid?L"XEX2 advanced analysis":L"XEX validation failed",valid?MB_ICONINFORMATION:MB_ICONERROR);SetStatus(valid?L"XEX2 advanced analysis complete. Runtime execution remains experimental.":L"XEX validation failed.");return;}HINSTANCE r=ShellExecuteW(GetActiveWindow(),L"open",p.c_str(),nullptr,p.parent_path().c_str(),SW_SHOWNORMAL);if((INT_PTR)r<=32){SetStatus(L"Windows failed to start this application.");return;}SetStatus(L"Launch request sent to Windows.");}
 static void Mode(const wchar_t*m){gMode=m;Save();InvalidateRect(GetActiveWindow(),nullptr,TRUE);std::wstring s=L"Dashboard theme switched: "+gMode;SetStatus(s.c_str());}
 static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM w,LPARAM l){switch(msg){
 case WM_CREATE:
  gFont=CreateFontW(17,0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  gTitle=CreateFontW(27,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
- gPanelBrush=CreateSolidBrush(RGB(20,34,25));gEditBrush=CreateSolidBrush(RGB(24,38,31));SetTimer(h,2,50,nullptr);
+ gPanelBrush=CreateSolidBrush(RGB(20,34,25));gEditBrush=CreateSolidBrush(RGB(24,38,31));SetTimer(h,2,50,nullptr);if(InitializeGuideInput())SetStatus(L"GameInput v4 ready: Xbox Guide opens Quick Menu.");else SetStatus(L"GameInput runtime unavailable: Guide Quick Menu disabled; XInput controls remain active.");
  {HWND b=CreateWindowW(L"BUTTON",L"XEX INSPECT",WS_CHILD|WS_VISIBLE,514,82,160,42,h,(HMENU)ID_RUNTIME,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Blades",WS_CHILD|WS_VISIBLE,24,82,150,42,h,(HMENU)ID_MODE_BLADES,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"NXE",WS_CHILD|WS_VISIBLE,184,82,150,42,h,(HMENU)ID_MODE_NXE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Metro",WS_CHILD|WS_VISIBLE,344,82,150,42,h,(HMENU)ID_MODE_METRO,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
  gList=CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,24,145,650,300,h,(HMENU)ID_LIST,nullptr,nullptr);SendMessageW(gList,LB_SETITEMHEIGHT,0,42);
  {HWND b=CreateWindowW(L"BUTTON",L"+ ADD EXE / XEX",WS_CHILD|WS_VISIBLE,24,460,180,42,h,(HMENU)ID_ADD,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"▶ START GAME",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,214,460,180,42,h,(HMENU)ID_LAUNCH,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"REMOVE",WS_CHILD|WS_VISIBLE,404,460,150,42,h,(HMENU)ID_REMOVE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"EXTRACT PE",WS_CHILD|WS_VISIBLE,564,460,140,42,h,(HMENU)ID_RUNTIME_EXTRACT,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
@@ -1365,6 +1411,7 @@ case WM_SIZE:LayoutDashboard(h);InvalidateRect(h,nullptr,FALSE);return 0;
 case WM_TIMER:
  if(w==1){double target=double(gCarouselIndex);double delta=target-gCarouselPosition;if(std::abs(delta)<0.015){gCarouselPosition=target;gCarouselAnimating=false;KillTimer(h,1);}else gCarouselPosition+=delta*0.24;InvalidateRect(h,nullptr,FALSE);return 0;}
  if(w==2){
+  PollGuideButton(h);
   DWORD now=GetTickCount();if(now-gControllerLastPoll<45)return 0;gControllerLastPoll=now;
   XINPUT_STATE state{};DWORD found=DWORD(-1);
   if(gControllerIndex< XUSER_MAX_COUNT&&XInputGetState(gControllerIndex,&state)==ERROR_SUCCESS)found=gControllerIndex;
@@ -1487,6 +1534,10 @@ case WM_PAINT:{
  SetTextColor(dc,RGB(126,168,132));const wchar_t*footer=L"A  SELECT     B  BACK     START  OPTIONS";SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);TextOutW(dc,std::max<int>(24,static_cast<int>(width)-extent.cx-24),height-29,footer,(int)wcslen(footer));
  EndPaint(h,&ps);return 0;
 }
-case WM_DESTROY:KillTimer(h,1);KillTimer(h,2);Save();if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);if(gPanelBrush)DeleteObject(gPanelBrush);if(gEditBrush)DeleteObject(gEditBrush);PostQuitMessage(0);return 0;
+case WM_DESTROY:KillTimer(h,1);KillTimer(h,2);Save();
+#if defined(ALLIANCE_HAS_GAMEINPUT)
+ if(gGameInput){gGameInput->Release();gGameInput=nullptr;}
+#endif
+if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);if(gPanelBrush)DeleteObject(gPanelBrush);if(gEditBrush)DeleteObject(gEditBrush);PostQuitMessage(0);return 0;
 }return DefWindowProcW(h,msg,w,l);}
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){ACCEL keys[]={{FVIRTKEY|FCONTROL,'O',ID_ADD},{FVIRTKEY,VK_RETURN,ID_LAUNCH},{FVIRTKEY,VK_DELETE,ID_REMOVE},{FVIRTKEY,VK_F1,ID_RUNTIME},{FVIRTKEY,VK_F2,ID_RUNTIME_EXTRACT},{FVIRTKEY,VK_F5,ID_REFRESH}};gAccelerators=CreateAcceleratorTableW(keys,(int)(sizeof(keys)/sizeof(keys[0])));WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=WndProc;wc.lpszClassName=L"AllianceStandaloneDashboard";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&wc);HWND h=CreateWindowW(wc.lpszClassName,L"AllianceX360 Dashboard",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,900,700,nullptr,nullptr,inst,nullptr);if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){if(!gAccelerators||!TranslateAcceleratorW(h,gAccelerators,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}if(gAccelerators)DestroyAcceleratorTable(gAccelerators);return (int)m.wParam;}
