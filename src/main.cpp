@@ -52,7 +52,15 @@ static bool LaunchXenia(const std::wstring&exe,const std::wstring&target,const w
  CloseHandle(pi.hThread);CloseHandle(pi.hProcess);Status(label);return true;
 }
 
-static void Run(){if(gSelectedGame>=0&&gSelectedGame<(int)gGames.size())SetWindowTextW(gGame,gGames[gSelectedGame].c_str());LaunchXenia(Text(gXenia),Text(gGame),L"Game launch requested.");SaveSettings();}
+static bool LaunchStandaloneDashboard(){
+ wchar_t module[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,module,MAX_PATH)){Status(L"Could not resolve launcher location.");return false;}
+ std::filesystem::path dashboard=std::filesystem::path(module).parent_path()/L"AllianceDashboard.exe";
+ if(!ExistingFile(dashboard.wstring())){Status(L"AllianceDashboard.exe is missing. Download the latest paired release or place it beside AllianceX360.exe.");MessageBoxW(nullptr,L"AllianceDashboard.exe was not found next to AllianceX360.exe.",L"AllianceX360",MB_ICONWARNING);return false;}
+ STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};std::wstring exe=dashboard.wstring(),cmd=QuoteWindowsArg(exe);std::vector<wchar_t>mutableCmd(cmd.begin(),cmd.end());mutableCmd.push_back(0);
+ if(!CreateProcessW(exe.c_str(),mutableCmd.data(),nullptr,nullptr,FALSE,0,nullptr,dashboard.parent_path().c_str(),&si,&pi)){DWORD e=GetLastError();wchar_t msg[128]{};swprintf_s(msg,L"Dashboard launch failed (Win32 %lu).",e);Status(msg);return false;}
+ CloseHandle(pi.hThread);CloseHandle(pi.hProcess);Status(L"AllianceDashboard launched.");return true;
+}
+static void Run(){LaunchStandaloneDashboard();SaveSettings();}
 static void SaveDashPath(){if(gDashPath&&gDashIndex>=0&&gDashIndex<3){gDashPaths[gDashIndex]=Text(gDashPath);SaveSettings();}}
 static void SelectDash(int i){if(i<0||i>2)return;gDashIndex=i;if(gDashCombo)SendMessageW(gDashCombo,CB_SETCURSEL,i,0);}
 static void LaunchDashboard(){std::wstring dash=(gSelectedDash>=0&&gSelectedDash<(int)gDashboards.size())?gDashboards[gSelectedDash]:L"";if(!ExistingFile(dash)){Status(L"Select a dashboard executable/XEX.");return;}LaunchXenia(Text(gXenia),dash,L"Dashboard launch requested in Xenia (compatibility is not guaranteed).");SaveDashPath();SaveSettings();}
