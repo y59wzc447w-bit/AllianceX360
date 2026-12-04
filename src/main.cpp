@@ -212,6 +212,34 @@ public:
  void reset(){regs.fill(0);packets=drawCalls=0;lastFaultWord=0;}
 };
 }
+
+// Xenos vertex-fetch layer: guest-addressed buffers, explicit format/stride,
+// endian-safe scalar reads, and bounded vertex decoding. Shader execution follows.
+namespace alliance::xenos {
+enum class VertexFormat:uint8_t{Float1,Float2,Float3,Float4,UByte4, UByte4N,Short2,Short2N,Short4,Short4N};
+struct VertexAttribute{uint32_t offset=0;VertexFormat format=VertexFormat::Float4;};
+struct Vertex{float x=0,y=0,z=0,w=1;};
+class VertexFetch {
+ static bool readBE32(const alliance::runtime::AddressSpace&m,uint32_t a,uint32_t&v){uint8_t b[4];if(!m.read(a,b,4))return false;v=(uint32_t(b[0])<<24)|(uint32_t(b[1])<<16)|(uint32_t(b[2])<<8)|b[3];return true;}
+ static bool readBE16(const alliance::runtime::AddressSpace&m,uint32_t a,uint16_t&v){uint8_t b[2];if(!m.read(a,b,2))return false;v=uint16_t((uint16_t(b[0])<<8)|b[1]);return true;}
+ static bool scalar(const alliance::runtime::AddressSpace&m,uint32_t a,float&f){uint32_t bits;if(!readBE32(m,a,bits))return false;std::memcpy(&f,&bits,4);return true;}
+public:
+ static bool fetch(const alliance::runtime::AddressSpace&m,uint32_t base,uint32_t stride,uint32_t index,const VertexAttribute&attr,Vertex&out){
+  if(!stride||uint64_t(base)+uint64_t(index)*stride+attr.offset>0xffffffffull)return false;
+  uint32_t a=base+index*stride+attr.offset;float v[4]={0,0,0,1};unsigned n=0;
+  switch(attr.format){
+   case VertexFormat::Float1:n=1;break;case VertexFormat::Float2:n=2;break;case VertexFormat::Float3:n=3;break;case VertexFormat::Float4:n=4;break;
+   case VertexFormat::UByte4:case VertexFormat::UByte4N:case VertexFormat::Short2:case VertexFormat::Short2N:case VertexFormat::Short4:case VertexFormat::Short4N:{
+    n=(attr.format==VertexFormat::Short2||attr.format==VertexFormat::Short2N)?2:4;
+    for(unsigned i=0;i<n;++i){if(attr.format==VertexFormat::UByte4||attr.format==VertexFormat::UByte4N){uint8_t b;if(!m.read(a+i,&b,1))return false;v[i]=attr.format==VertexFormat::UByte4N?float(b)/255.0f:float(b);}else{uint16_t b;if(!readBE16(m,a+i*2,b))return false;int16_t q=int16_t(b);v[i]=(attr.format==VertexFormat::Short2N||attr.format==VertexFormat::Short4N)?std::max(-1.0f,float(q)/32767.0f):float(q);}}
+    break;
+   }
+  }
+  if(attr.format==VertexFormat::Float1||attr.format==VertexFormat::Float2||attr.format==VertexFormat::Float3||attr.format==VertexFormat::Float4)for(unsigned i=0;i<n;++i)if(!scalar(m,a+i*4,v[i]))return false;
+  out={v[0],v[1],v[2],v[3]};return true;
+ }
+};
+}
 namespace alliance::gpu {
 enum class Opcode:uint8_t{SetColor,Clear,FillRect,Present,Triangle};
 struct Command{Opcode op;uint32_t a=0,b=0,c=0,d=0,e=0,f=0,g=0;};
