@@ -21,13 +21,11 @@ jobs:
         run: cmake -S . -B build -A x64
       - name: Build Release
         run: cmake --build build --config Release --parallel
-      - name: Upload executable
+      - name: Upload single unified executable
         uses: actions/upload-artifact@v4
         with:
           name: AllianceX360-windows-x64
-          path: |
-            build/Release/AllianceX360.exe
-            build/Release/AllianceDashboard.exe
+          path: build/Release/AllianceX360.exe
           if-no-files-found: error
 
   release:
@@ -42,14 +40,12 @@ jobs:
         with:
           name: AllianceX360-windows-x64
           path: release
-      - name: Create GitHub Release and attach executables
+      - name: Create GitHub Release and attach unified executable
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.${{ github.run_number }}
           name: AllianceX360 v0.1.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          files: |
-            release/AllianceX360.exe
-            release/AllianceDashboard.exe
+          files: release/AllianceX360.exe
           generate_release_notes: true
           make_latest: true
