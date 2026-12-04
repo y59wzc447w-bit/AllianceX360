@@ -28,7 +28,7 @@ jobs:
       - name: Build portable regression tests
         run: cmake --build build --parallel
       - name: Run portable regression tests
-        run: ctest --test-dir build --output-on-failure -R "AllianceX360.(Scheduler|XexSecurity)"
+        run: ctest --test-dir build --output-on-failure -R "AllianceX360.(Scheduler|XexSecurity|SHA1)"
   build:
     name: Build Windows x64
     runs-on: windows-latest
