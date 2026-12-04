@@ -266,6 +266,61 @@ int main() {
     return 19;
   }
 
-  std::cout << "XEX security, Normal extraction, and LZX header tests passed\n";
+
+  // An uncompressed LZX block is word-aligned, followed by three
+  // little-endian recent-offset DWORDs, raw bytes, and odd-byte padding.
+  auto makeUncompressedLzx = [&](const std::vector<uint8_t>& payload,
+                                 bool includeOddPadding) {
+    auto stream = makeLzxBits({
+        {0, 1}, {3, 3},
+        {static_cast<uint32_t>(payload.size() >> 8), 16},
+        {static_cast<uint32_t>(payload.size() & 0xFF), 8}});
+    const uint32_t offsets[3] = {1, 0x12345678, 0xFFFFFFFF};
+    for (uint32_t offset : offsets) {
+      stream.push_back(static_cast<uint8_t>(offset));
+      stream.push_back(static_cast<uint8_t>(offset >> 8));
+      stream.push_back(static_cast<uint8_t>(offset >> 16));
+      stream.push_back(static_cast<uint8_t>(offset >> 24));
+    }
+    stream.insert(stream.end(), payload.begin(), payload.end());
+    if ((payload.size() & 1u) && includeOddPadding)
+      stream.push_back(0);
+    return stream;
+  };
+
+  const std::vector<uint8_t> rawEven = {0x10, 0x20, 0x30, 0x40};
+  auto uncompressedEven = makeUncompressedLzx(rawEven, true);
+  alliance::runtime::LzxUncompressedBlock decodedBlock{};
+  if (!alliance::runtime::DecodeFirstLzxUncompressedBlock(
+          uncompressedEven, decodedBlock) ||
+      decodedBlock.recentOffsets !=
+          std::array<uint32_t, 3>{1, 0x12345678, 0xFFFFFFFF} ||
+      decodedBlock.data != rawEven) {
+    std::cerr << "LZX uncompressed block decoding failed\\n";
+    return 20;
+  }
+
+  const std::vector<uint8_t> rawOdd = {0xA1, 0xB2, 0xC3};
+  auto uncompressedOdd = makeUncompressedLzx(rawOdd, true);
+  if (!alliance::runtime::DecodeFirstLzxUncompressedBlock(
+          uncompressedOdd, decodedBlock) ||
+      decodedBlock.data != rawOdd) {
+    std::cerr << "LZX odd-length uncompressed block decoding failed\\n";
+    return 21;
+  }
+  uncompressedOdd.pop_back();
+  if (alliance::runtime::DecodeFirstLzxUncompressedBlock(
+          uncompressedOdd, decodedBlock) || !decodedBlock.data.empty()) {
+    std::cerr << "LZX missing odd-byte padding rejection failed\\n";
+    return 22;
+  }
+  if (alliance::runtime::DecodeFirstLzxUncompressedBlock(
+          uncompressedEven, decodedBlock, rawEven.size() - 1) ||
+      !decodedBlock.data.empty()) {
+    std::cerr << "LZX uncompressed output-limit rejection failed\\n";
+    return 23;
+  }
+
+  std::cout << "XEX security, Normal extraction, and LZX header and uncompressed-block tests passed\n";
   return 0;
 }
