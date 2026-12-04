@@ -3,7 +3,7 @@
 #include <commdlg.h>
 #include <shlobj.h>
 #include <wincrypt.h>
-#include <string>
+#include <string>\n#include <algorithm>
 #include <vector>
 #include <fstream>
 #include <cwctype>
@@ -19,12 +19,13 @@
 static HWND gXenia=nullptr,gGame=nullptr,gStatus=nullptr,gDashCombo=nullptr,gDashPath=nullptr;
 static std::wstring gDashPaths[3];
 static int gDashIndex=0;
-static int gTile=0;
-static float gTileAnim=0.0f;
-static const int gTileCount=5;
 static bool gSettingsPage=false;
 static HFONT gFont=nullptr,gTitle=nullptr;
-enum { ID_BX=101,ID_BG=102,ID_RUN=103,ID_DL=104,ID_TIMER=105,ID_UPDATE=106,ID_DASHCOMBO=107,ID_DASHBROWSE=108,ID_DASHRUN=109 };
+enum { ID_BX=101,ID_BG=102,ID_RUN=103,ID_DL=104,ID_TIMER=105,ID_UPDATE=106,ID_DASHCOMBO=107,ID_DASHBROWSE=108,ID_DASHRUN=109,ID_GAMEADD=110,ID_GAMEPLAY=111,ID_GAMEDEL=112,ID_DASHADD=113,ID_DASHPLAY=114,ID_DASHDEL=115,ID_TABGAMES=116,ID_TABDASH=117,ID_TABTOOLS=118,ID_BACK=119 };
+static std::vector<std::wstring> gGames,gDashboards;
+static bool gDashboardTab=false,gToolsTab=false;
+static int gSelectedGame=-1,gSelectedDash=-1;
+static std::wstring gLastXenia;
 static std::wstring Text(HWND h){int n=GetWindowTextLengthW(h);std::wstring s(n+1,L'\0');GetWindowTextW(h,s.data(),n+1);s.resize(n);return s;}
 static void Status(const wchar_t*s){if(gStatus)SetWindowTextW(gStatus,s);}
 static std::wstring SettingsFile(){wchar_t root[MAX_PATH]{};SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,root);std::wstring dir=root;dir+=L"\\AllianceX360";CreateDirectoryW(dir.c_str(),nullptr);return dir+L"\\dashboard.ini";}
@@ -49,10 +50,10 @@ static bool LaunchXenia(const std::wstring&exe,const std::wstring&target,const w
  CloseHandle(pi.hThread);CloseHandle(pi.hProcess);Status(label);return true;
 }
 
-static void Run(){LaunchXenia(Text(gXenia),Text(gGame),L"Xenia launched game process.");SaveSettings();}
+static void Run(){if(gSelectedGame>=0&&gSelectedGame<(int)gGames.size())SetWindowTextW(gGame,gGames[gSelectedGame].c_str());LaunchXenia(Text(gXenia),Text(gGame),L"Game launch requested.");SaveSettings();}
 static void SaveDashPath(){if(gDashPath&&gDashIndex>=0&&gDashIndex<3){gDashPaths[gDashIndex]=Text(gDashPath);SaveSettings();}}
-static void SelectDash(int i){if(i<0||i>2)return;gDashIndex=i;SendMessageW(gDashCombo,CB_SETCURSEL,i,0);SetWindowTextW(gDashPath,gDashPaths[i].c_str());}
-static void LaunchDashboard(){std::wstring dash=Text(gDashPath);auto dot=dash.find_last_of(L'.');if(dot==std::wstring::npos||_wcsicmp(dash.c_str()+dot,L".xex")!=0){Status(L"Choose a dashboard .xex file.");return;}LaunchXenia(Text(gXenia),dash,L"Xenia started with dashboard XEX; actual boot depends on kernel/XAM/XUI support and system files.");SaveDashPath();SaveSettings();}
+static void SelectDash(int i){if(i<0||i>2)return;gDashIndex=i;if(gDashCombo)SendMessageW(gDashCombo,CB_SETCURSEL,i,0);if(gDashPath)SetWindowTextW(gDashPath,gDashPaths[i].c_str());}
+static void LaunchDashboard(){std::wstring dash=(gSelectedDash>=0&&gSelectedDash<(int)gDashboards.size())?gDashboards[gSelectedDash]:Text(gDashPath);if(!ExistingFile(dash)){Status(L"Select a dashboard executable/XEX.");return;}LaunchXenia(Text(gXenia),dash,L"Dashboard launch requested in Xenia (compatibility is not guaranteed).");SaveDashPath();SaveSettings();}
 static std::wstring Base64(const std::wstring&s){DWORD n=0;const BYTE*p=reinterpret_cast<const BYTE*>(s.data());DWORD bytes=(DWORD)(s.size()*sizeof(wchar_t));CryptBinaryToStringW(p,bytes,CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,nullptr,&n);std::wstring o(n,L'\0');CryptBinaryToStringW(p,bytes,CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,o.data(),&n);if(n)o.resize(n-1);return o;}
 static void SpawnPS(const std::wstring&script){std::wstring wrapped=L"try {\r\n"+script+L"\r\n} catch { Write-Host ('ERROR: '+$_.Exception.Message) -ForegroundColor Red } finally { Write-Host 'Finished.'; Read-Host 'Press Enter to close' }";std::wstring cmd=L"powershell.exe -NoExit -NoProfile -ExecutionPolicy Bypass -EncodedCommand "+Base64(wrapped);std::vector<wchar_t>b(cmd.begin(),cmd.end());b.push_back(0);STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(CreateProcessW(nullptr,b.data(),nullptr,nullptr,FALSE,CREATE_NEW_CONSOLE,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);}else Status(L"PowerShell could not be started.");}
 static void Download(){std::wstring ps=LR"PS($ErrorActionPreference='Stop'
@@ -89,46 +90,48 @@ static void InstallLauncher(){wchar_t src[MAX_PATH]{};GetModuleFileNameW(nullptr
 static void Rounded(HDC dc,int x,int y,int w,int h,int r,COLORREF c){HBRUSH b=CreateSolidBrush(c);HPEN p=CreatePen(PS_SOLID,1,c);auto ob=SelectObject(dc,b);auto op=SelectObject(dc,p);RoundRect(dc,x,y,x+w,y+h,r,r);SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(b);DeleteObject(p);}
 static void Gradient(HDC dc,RECT r,COLORREF top,COLORREF bottom){for(int y=r.top;y<r.bottom;y++){double t=(double)(y-r.top)/(((r.bottom-r.top)>1?(r.bottom-r.top):1));COLORREF c=RGB((BYTE)(GetRValue(top)*(1-t)+GetRValue(bottom)*t),(BYTE)(GetGValue(top)*(1-t)+GetGValue(bottom)*t),(BYTE)(GetBValue(top)*(1-t)+GetBValue(bottom)*t));HPEN p=CreatePen(PS_SOLID,1,c);auto old=SelectObject(dc,p);MoveToEx(dc,r.left,y,nullptr);LineTo(dc,r.right,y);SelectObject(dc,old);DeleteObject(p);}}
 static void Label(HDC dc,int x,int y,const wchar_t*s,COLORREF c,HFONT f){SetBkMode(dc,TRANSPARENT);SetTextColor(dc,c);auto old=SelectObject(dc,f);TextOutW(dc,x,y,s,(int)wcslen(s));SelectObject(dc,old);}
+static void AddPath(std::vector<std::wstring>&v,const std::wstring&p){if(ExistingFile(p)&&std::find(v.begin(),v.end(),p)==v.end())v.push_back(p);}
+static void RefreshList(HWND list,const std::vector<std::wstring>&items){SendMessageW(list,LB_RESETCONTENT,0,0);for(auto&p:items)SendMessageW(list,LB_ADDSTRING,0,(LPARAM)p.c_str());}
 static LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){switch(m){
-case WM_KEYDOWN:if(w==VK_ESCAPE||w==VK_F4){gSettingsPage=!gSettingsPage;EnumChildWindows(h,[](HWND q,LPARAM show)->BOOL{ShowWindow(q,(int)show);return TRUE;},gSettingsPage?SW_SHOW:SW_HIDE);SetWindowPos(h,nullptr,0,0,gSettingsPage?720:1280,gSettingsPage?710:760,SWP_NOMOVE|SWP_NOZORDER);InvalidateRect(h,nullptr,TRUE);return 0;}if(w==VK_F5){BackupSaves();return 0;}if(w==VK_F6){OpenSaves();return 0;}if(w==VK_F7){InstallLauncher();return 0;}if(w==VK_F1){gDashIndex=(gDashIndex+1)%3;SaveSettings();InvalidateRect(h,nullptr,FALSE);return 0;}if(w==VK_F2){auto p=Browse(h,L"Executable (*.exe)\\0*.exe\\0All files\\0*.*\\0\\0",L"Select Xenia");if(!p.empty())SetWindowTextW(gXenia,p.c_str());return 0;}if(w==VK_F3){auto p=Browse(h,L"Game files\\0*.xex;*.iso;*.xcp\\0All files\\0*.*\\0\\0",L"Select game");if(!p.empty())SetWindowTextW(gGame,p.c_str());return 0;}break;
+case WM_KEYDOWN:
+ if(w==VK_ESCAPE||w==VK_F4){gSettingsPage=!gSettingsPage;InvalidateRect(h,nullptr,TRUE);return 0;}
+ if(w==VK_F5){BackupSaves();return 0;}if(w==VK_F6){OpenSaves();return 0;}if(w==VK_F7){InstallLauncher();return 0;}
+ if(w==VK_F2){auto p=Browse(h,L"Executable (*.exe)\\0*.exe\\0All files\\0*.*\\0\\0",L"Select Xenia");if(!p.empty())SetWindowTextW(gXenia,p.c_str());return 0;}
+ if(w==VK_F3){auto p=Browse(h,L"Game files\\0*.xex;*.iso;*.xcp\\0All files\\0*.*\\0\\0",L"Add game");if(!p.empty()){AddPath(gGames,p);RefreshList(gGame,gGames);}return 0;}break;
 case WM_CREATE:
- gFont=CreateFontW(17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_NATURAL_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
- gTitle=CreateFontW(30,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
- Make(h,L"STATIC",L"DASHBOARD PROFILE",WS_CHILD|WS_VISIBLE,0,36,100,260,22);
- gDashCombo=Make(h,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,ID_DASHCOMBO,36,124,628,180);
- SendMessageW(gDashCombo,CB_ADDSTRING,0,(LPARAM)L"Blades · 2005");SendMessageW(gDashCombo,CB_ADDSTRING,0,(LPARAM)L"NXE · 2008");SendMessageW(gDashCombo,CB_ADDSTRING,0,(LPARAM)L"Metro · 2011");
- Make(h,L"STATIC",L"LOCAL DASHBOARD XEX (user-provided files)",WS_CHILD|WS_VISIBLE,0,36,158,420,22);
- gDashPath=Make(h,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,0,36,184,500,34);
- Make(h,L"BUTTON",L"Browse XEX",WS_CHILD|WS_VISIBLE,ID_DASHBROWSE,552,184,112,34);
- Make(h,L"BUTTON",L"▶  BOOT SELECTED DASHBOARD",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,ID_DASHRUN,36,230,628,42);
- Make(h,L"STATIC",L"XENIA EXECUTABLE",WS_CHILD|WS_VISIBLE,0,36,286,220,22);
- gXenia=Make(h,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,0,36,312,500,34);
- Make(h,L"BUTTON",L"Browse",WS_CHILD|WS_VISIBLE,ID_BX,552,312,112,34);
- Make(h,L"STATIC",L"GAME FILE  ·  XEX / ISO / XCP",WS_CHILD|WS_VISIBLE,0,36,364,300,22);
- gGame=Make(h,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,0,36,390,500,34);
- Make(h,L"BUTTON",L"Browse",WS_CHILD|WS_VISIBLE,ID_BG,552,390,112,34);
- Make(h,L"BUTTON",L"DOWNLOAD XENIA CANARY",WS_CHILD|WS_VISIBLE,ID_DL,36,450,628,38);
- Make(h,L"BUTTON",L"▶   LAUNCH GAME",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,ID_RUN,36,500,628,42);
- Make(h,L"BUTTON",L"CHECK FOR ALLIANCEX360 UPDATE",WS_CHILD|WS_VISIBLE,ID_UPDATE,36,554,628,36);
- gStatus=Make(h,L"STATIC",L"Ready · Choose a dashboard profile or game",WS_CHILD|WS_VISIBLE,0,36,602,628,26);
- LoadSettings();SelectDash(gDashIndex);SetTimer(h,ID_TIMER,1500,nullptr);return 0;
+ gFont=CreateFontW(16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_NATURAL_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
+ gTitle=CreateFontW(29,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+ Make(h,L"BUTTON",L"GAMES",WS_CHILD|WS_VISIBLE,ID_TABGAMES,28,102,100,34);Make(h,L"BUTTON",L"DASHBOARDS",WS_CHILD|WS_VISIBLE,ID_TABDASH,136,102,130,34);Make(h,L"BUTTON",L"TOOLS",WS_CHILD|WS_VISIBLE,ID_TABTOOLS,274,102,90,34);
+ Make(h,L"STATIC",L"XENIA ENGINE",WS_CHILD|WS_VISIBLE,0,28,158,180,22);gXenia=Make(h,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,0,28,184,510,32);Make(h,L"BUTTON",L"Browse",WS_CHILD|WS_VISIBLE,ID_BX,548,184,100,32);
+ Make(h,L"STATIC",L"LIBRARY",WS_CHILD|WS_VISIBLE,0,28,236,200,22);gGame=Make(h,L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LBS_NOTIFY|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,ID_GAMEPLAY,28,262,620,245);
+ Make(h,L"BUTTON",L"+ ADD GAME",WS_CHILD|WS_VISIBLE,ID_GAMEADD,28,520,145,38);Make(h,L"BUTTON",L"▶ PLAY",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,ID_RUN,184,520,145,38);Make(h,L"BUTTON",L"REMOVE",WS_CHILD|WS_VISIBLE,ID_GAMEDEL,340,520,145,38);
+ gDashCombo=Make(h,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,ID_DASHCOMBO,28,262,620,160);SendMessageW(gDashCombo,CB_ADDSTRING,0,(LPARAM)L"Blades");SendMessageW(gDashCombo,CB_ADDSTRING,0,(LPARAM)L"NXE");SendMessageW(gDashCombo,CB_ADDSTRING,0,(LPARAM)L"Metro");
+ gDashPath=Make(h,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,0,28,314,510,32);Make(h,L"BUTTON",L"Browse XEX",WS_CHILD|WS_VISIBLE,ID_DASHBROWSE,548,314,100,32);Make(h,L"BUTTON",L"+ ADD DASHBOARD",WS_CHILD|WS_VISIBLE,ID_DASHADD,28,364,190,38);Make(h,L"BUTTON",L"▶ BOOT",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,ID_DASHRUN,228,364,145,38);Make(h,L"BUTTON",L"REMOVE",WS_CHILD|WS_VISIBLE,ID_DASHDEL,383,364,145,38);
+ Make(h,L"BUTTON",L"DOWNLOAD XENIA",WS_CHILD|WS_VISIBLE,ID_DL,28,262,190,38);Make(h,L"BUTTON",L"OPEN SAVES",WS_CHILD|WS_VISIBLE,ID_GAMEPLAY+100,228,262,145,38);Make(h,L"BUTTON",L"BACKUP SAVES",WS_CHILD|WS_VISIBLE,ID_GAMEPLAY+101,383,262,145,38);Make(h,L"BUTTON",L"INSTALL SHORTCUT",WS_CHILD|WS_VISIBLE,ID_GAMEPLAY+102,28,314,190,38);Make(h,L"BUTTON",L"CHECK UPDATE",WS_CHILD|WS_VISIBLE,ID_UPDATE,228,314,190,38);
+ gStatus=Make(h,L"STATIC",L"Ready · Add games or dashboard files to your library",WS_CHILD|WS_VISIBLE,0,28,590,620,30);
+ LoadSettings();SelectDash(gDashIndex);gLastXenia=Text(gXenia);SetTimer(h,ID_TIMER,1500,nullptr);return 0;
 case WM_ERASEBKGND:return 1;
-case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);
- HBRUSH bg=CreateSolidBrush(RGB(16,19,27));FillRect(dc,&r,bg);DeleteObject(bg);
- SetBkMode(dc,TRANSPARENT);
- Label(dc,36,28,L"ALLIANCEX360",RGB(242,246,252),gTitle);
- Label(dc,36,66,L"Xenia launcher  ·  Configure paths and launch locally",RGB(155,170,190),gFont);
- HPEN line=CreatePen(PS_SOLID,1,RGB(43,51,65));auto old=SelectObject(dc,line);MoveToEx(dc,36,91,nullptr);LineTo(dc,690,91);SelectObject(dc,old);DeleteObject(line);
- if(gSettingsPage)Label(dc,36,690,L"Settings view  ·  ESC / F4 to return",RGB(155,170,190),gFont);
- EndPaint(h,&ps);return 0;}
-case WM_TIMER:if(w==ID_TIMER)Detect();else if(w==ID_TIMER+1){gTileAnim+=(gTile-gTileAnim)*0.28f;if(std::fabs(gTile-gTileAnim)<0.02f){gTileAnim=(float)gTile;KillTimer(h,ID_TIMER+1);}InvalidateRect(h,nullptr,FALSE);}return 0;
+case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);HBRUSH bg=CreateSolidBrush(RGB(16,19,27));FillRect(dc,&r,bg);DeleteObject(bg);SetBkMode(dc,TRANSPARENT);
+ Label(dc,28,25,L"ALLIANCEX360",RGB(242,246,252),gTitle);Label(dc,28,65,L"Your library · Games, dashboards and utilities",RGB(155,170,190),gFont);
+ HPEN p=CreatePen(PS_SOLID,1,RGB(43,51,65));auto old=SelectObject(dc,p);MoveToEx(dc,28,88,nullptr);LineTo(dc,648,88);SelectObject(dc,old);DeleteObject(p);
+ if(gSettingsPage)Label(dc,28,650,L"F4 / ESC closes settings · F5 save backup · F6 open saves · F7 install",RGB(155,170,190),gFont);EndPaint(h,&ps);return 0;}
+case WM_TIMER:if(w==ID_TIMER)Detect();return 0;
 case WM_COMMAND:
- if(LOWORD(w)==ID_DASHCOMBO&&HIWORD(w)==CBN_SELCHANGE){SaveDashPath();SelectDash((int)SendMessageW(gDashCombo,CB_GETCURSEL,0,0));SaveSettings();InvalidateRect(h,nullptr,FALSE);return 0;}
- if(LOWORD(w)==ID_DASHBROWSE){auto p=Browse(h,L"Dashboard executable (*.xex)\0*.xex\0All files\0*.*\0\0",L"Select extracted dashboard XEX");if(!p.empty()){SetWindowTextW(gDashPath,p.c_str());gDashPaths[gDashIndex]=p;SaveSettings();}return 0;}
- if(LOWORD(w)==ID_DASHRUN){SaveDashPath();LaunchDashboard();return 0;}
- if(LOWORD(w)==ID_BX){auto p=Browse(h,L"Executable (*.exe)\0*.exe\0All files\0*.*\0\0",L"Select Xenia");if(!p.empty())SetWindowTextW(gXenia,p.c_str());return 0;}
- if(LOWORD(w)==ID_BG){auto p=Browse(h,L"Game files\0*.xex;*.iso;*.xcp\0All files\0*.*\0\0",L"Select game");if(!p.empty())SetWindowTextW(gGame,p.c_str());return 0;}
- if(LOWORD(w)==ID_RUN){Run();return 0;}if(LOWORD(w)==ID_DL){Download();return 0;}if(LOWORD(w)==ID_UPDATE){SelfUpdate();return 0;}break;
-case WM_DESTROY:SaveDashPath();SaveSettings();KillTimer(h,ID_TIMER);KillTimer(h,ID_TIMER+1);if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);PostQuitMessage(0);return 0;
+ if(LOWORD(w)==ID_TABGAMES){gDashboardTab=false;gToolsTab=false;ShowWindow(gGame,SW_SHOW);ShowWindow(gDashCombo,SW_HIDE);ShowWindow(gDashPath,SW_HIDE);return 0;}
+ if(LOWORD(w)==ID_TABDASH){gDashboardTab=true;gToolsTab=false;ShowWindow(gGame,SW_HIDE);ShowWindow(gDashCombo,SW_SHOW);ShowWindow(gDashPath,SW_SHOW);return 0;}
+ if(LOWORD(w)==ID_TABTOOLS){gToolsTab=true;gDashboardTab=false;ShowWindow(gGame,SW_HIDE);ShowWindow(gDashCombo,SW_HIDE);ShowWindow(gDashPath,SW_HIDE);return 0;}
+ if(LOWORD(w)==ID_GAMEADD){auto p=Browse(h,L"Games\\0*.xex;*.iso;*.xcp\\0All files\\0*.*\\0\\0",L"Add game to library");if(!p.empty()){AddPath(gGames,p);RefreshList(gGame,gGames);Status(L"Added to this session's game library.");}return 0;}
+ if(LOWORD(w)==ID_GAMEPLAY&&HIWORD(w)==LBN_SELCHANGE){gSelectedGame=(int)SendMessageW(gGame,LB_GETCURSEL,0,0);return 0;}
+ if(LOWORD(w)==ID_GAMEDEL){int i=(int)SendMessageW(gGame,LB_GETCURSEL,0,0);if(i>=0&&i<(int)gGames.size()){gGames.erase(gGames.begin()+i);RefreshList(gGame,gGames);gSelectedGame=-1;}return 0;}
+ if(LOWORD(w)==ID_RUN){gSelectedGame=(int)SendMessageW(gGame,LB_GETCURSEL,0,0);if(gSelectedGame<0){Status(L"Select a game in your library first.");return 0;}SetWindowTextW(gGame,gGames[gSelectedGame].c_str());LaunchXenia(Text(gXenia),gGames[gSelectedGame],L"Launching selected game through Xenia.");SaveSettings();return 0;}
+ if(LOWORD(w)==ID_DASHCOMBO&&HIWORD(w)==CBN_SELCHANGE){SelectDash((int)SendMessageW(gDashCombo,CB_GETCURSEL,0,0));return 0;}
+ if(LOWORD(w)==ID_DASHBROWSE){auto p=Browse(h,L"Dashboard files\\0*.xex;*.exe\\0All files\\0*.*\\0\\0",L"Select dashboard");if(!p.empty())SetWindowTextW(gDashPath,p.c_str());return 0;}
+ if(LOWORD(w)==ID_DASHADD){auto p=Browse(h,L"Dashboard files\\0*.xex;*.exe\\0All files\\0*.*\\0\\0",L"Add dashboard to library");if(!p.empty()){AddPath(gDashboards,p);RefreshList(gDashCombo,gDashboards);Status(L"Dashboard added. Select it and press BOOT.");}return 0;}
+ if(LOWORD(w)==ID_DASHRUN){int i=(int)SendMessageW(gDashCombo,LB_GETCURSEL,0,0);if(i>=0&&i<(int)gDashboards.size())gSelectedDash=i;LaunchDashboard();return 0;}
+ if(LOWORD(w)==ID_DASHDEL){int i=(int)SendMessageW(gDashCombo,LB_GETCURSEL,0,0);if(i>=0&&i<(int)gDashboards.size()){gDashboards.erase(gDashboards.begin()+i);RefreshList(gDashCombo,gDashboards);gSelectedDash=-1;}return 0;}
+ if(LOWORD(w)==ID_BX){auto p=Browse(h,L"Executable\\0*.exe\\0All files\\0*.*\\0\\0",L"Select Xenia executable");if(!p.empty())SetWindowTextW(gXenia,p.c_str());return 0;}
+ if(LOWORD(w)==ID_DL){Download();return 0;}if(LOWORD(w)==ID_UPDATE){SelfUpdate();return 0;}
+ if(LOWORD(w)==ID_GAMEPLAY+100){OpenSaves();return 0;}if(LOWORD(w)==ID_GAMEPLAY+101){BackupSaves();return 0;}if(LOWORD(w)==ID_GAMEPLAY+102){InstallLauncher();return 0;}break;
+case WM_DESTROY:SaveDashPath();SaveSettings();KillTimer(h,ID_TIMER);if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);PostQuitMessage(0);return 0;
 }return DefWindowProcW(h,m,w,l);}
-int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR,int show){WNDCLASSW c{};c.lpfnWndProc=Proc;c.hInstance=i;c.lpszClassName=L"AllianceX360BladeUI";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&c);HWND h=CreateWindowW(c.lpszClassName,L"AllianceX360",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,1280,760,nullptr,nullptr,i,nullptr);if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return (int)m.wParam;}
+int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR,int show){WNDCLASSW c{};c.lpfnWndProc=Proc;c.hInstance=i;c.lpszClassName=L"AllianceX360Native";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&c);HWND h=CreateWindowW(c.lpszClassName,L"AllianceX360",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,700,700,nullptr,nullptr,i,nullptr);if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return (int)m.wParam;}\n
