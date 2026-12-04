@@ -271,6 +271,55 @@ struct PrimitiveAssembler {
  }
 };
 }
+
+// Explicit, bounded shader micro-VM groundwork: instruction representation,
+// register files, constant bank and deterministic ALU. Not a decoder for native
+// Xbox 360 shader microcode yet; instructions are translated into this IR.
+namespace alliance::xenos::shader {
+enum class Op:uint8_t{Mov,Add,Mul,Mad,Min,Max,Dot3,Dot4,Rcp,Rsq,Abs,Floor,Fract,Saturate,Swizzle,End};
+struct Operand{uint8_t reg=0;bool constant=false;uint8_t lane=0;};
+struct Instruction{Op op=Op::End;uint8_t dst=0;Operand a{},b{},c{};uint8_t mask=0xf;};
+struct Vec4{float v[4]={0,0,0,0};};
+enum class Status:uint8_t{Ok,NoEnd,InvalidRegister,NonFinite};
+struct RunResult{Status status=Status::Ok;size_t executed=0;};
+class Machine{
+ std::array<Vec4,128> r{};std::array<Vec4,256> k{};Vec4 output{};
+ static float clean(float x){return std::isfinite(x)?x:0.0f;}
+ const Vec4& source(Operand o)const{return o.constant?k[o.reg]:r[o.reg];}
+public:
+ void setReg(unsigned i,Vec4 v){if(i<r.size())r[i]=v;}
+ void setConstant(unsigned i,Vec4 v){if(i<k.size())k[i]=v;}
+ const Vec4& reg(unsigned i)const{return r[i&127];}
+ const Vec4& result()const{return output;}
+ RunResult run(const Instruction*code,size_t count,size_t budget=4096){
+  if(!code)return{Status::NoEnd,0};size_t n=std::min(count,budget);
+  for(size_t pc=0;pc<n;++pc){const auto&i=code[pc];if(i.op==Op::End)return{Status::Ok,pc+1};
+   if(i.dst>=r.size()||i.a.reg>=(i.a.constant?k.size():r.size())||i.b.reg>=(i.b.constant?k.size():r.size())||i.c.reg>=(i.c.constant?k.size():r.size()))return{Status::InvalidRegister,pc};
+   Vec4 a=source(i.a),b=source(i.b),c=source(i.c),v{};
+   float d=0;switch(i.op){
+    case Op::Mov:v=a;break;case Op::Add:for(int l=0;l<4;++l)v.v[l]=a.v[l]+b.v[l];break;
+    case Op::Mul:for(int l=0;l<4;++l)v.v[l]=a.v[l]*b.v[l];break;
+    case Op::Mad:for(int l=0;l<4;++l)v.v[l]=a.v[l]*b.v[l]+c.v[l];break;
+    case Op::Min:for(int l=0;l<4;++l)v.v[l]=std::min(a.v[l],b.v[l]);break;
+    case Op::Max:for(int l=0;l<4;++l)v.v[l]=std::max(a.v[l],b.v[l]);break;
+    case Op::Dot3:d=a.v[0]*b.v[0]+a.v[1]*b.v[1]+a.v[2]*b.v[2];for(float&x:v.v)x=d;break;
+    case Op::Dot4:d=a.v[0]*b.v[0]+a.v[1]*b.v[1]+a.v[2]*b.v[2]+a.v[3]*b.v[3];for(float&x:v.v)x=d;break;
+    case Op::Rcp:for(int l=0;l<4;++l)v.v[l]=std::abs(a.v[l])<1e-30f?0:1.0f/a.v[l];break;
+    case Op::Rsq:for(int l=0;l<4;++l)v.v[l]=a.v[l]<=0?0:1.0f/std::sqrt(a.v[l]);break;
+    case Op::Abs:for(int l=0;l<4;++l)v.v[l]=std::abs(a.v[l]);break;
+    case Op::Floor:for(int l=0;l<4;++l)v.v[l]=std::floor(a.v[l]);break;
+    case Op::Fract:for(int l=0;l<4;++l)v.v[l]=a.v[l]-std::floor(a.v[l]);break;
+    case Op::Saturate:for(int l=0;l<4;++l)v.v[l]=std::clamp(a.v[l],0.0f,1.0f);break;
+    case Op::Swizzle:for(int l=0;l<4;++l)v.v[l]=a.v[(i.a.lane+l)&3];break;
+    default:return{Status::NoEnd,pc};
+   }
+   for(int l=0;l<4;++l){v.v[l]=clean(v.v[l]);if(i.mask&(1<<l))r[i.dst].v[l]=v.v[l];}
+   output=r[i.dst];
+  }
+  return{count>budget?Status::NoEnd:Status::NoEnd,n};
+ }
+};
+}
 namespace alliance::gpu {
 enum class Opcode:uint8_t{SetColor,Clear,FillRect,Present,Triangle};
 struct Command{Opcode op;uint32_t a=0,b=0,c=0,d=0,e=0,f=0,g=0;};
