@@ -57,6 +57,9 @@ public:
 // CPU/thread kernel scaffolding. Contexts are data-only until a PPC interpreter exists.
 namespace alliance::kernel {
 enum class ThreadState : uint8_t { Ready, Running, Suspended, Terminated };
+enum class WaitReason:uint8_t{None,Event,Semaphore,Mutex,Timer};
+enum class ObjectType:uint8_t{Event,Semaphore,Mutex};
+struct KernelObject{uint32_t handle=0;ObjectType type=ObjectType::Event;bool signaled=false;uint32_t count=0,maximum=0,owner=0;};
 struct PpcContext {
  std::array<uint64_t,32> gpr{};
  std::array<double,32> fpr{};
@@ -69,8 +72,10 @@ struct Thread {
 };
 class Scheduler {
  std::vector<Thread> threads_;
- uint32_t nextId_=1,currentId_=0;
+ std::vector<KernelObject> objects_;
+ uint32_t nextId_=1,currentId_=0,nextHandle_=0x100;
  Thread* find(uint32_t id){for(auto& t:threads_)if(t.id==id)return &t;return nullptr;}
+ KernelObject* object(uint32_t h){for(auto&o:objects_)if(o.handle==h)return &o;return nullptr;}
 public:
  uint32_t create(uint32_t priority,const PpcContext& initial={}){
   if(nextId_==0)return 0;
@@ -87,6 +92,16 @@ public:
  }
  Thread* current(){return find(currentId_);}
  size_t count()const{return threads_.size();}
+ size_t liveCount()const{size_t n=0;for(auto&t:threads_)if(t.state!=ThreadState::Terminated)++n;return n;}
+ bool setPriority(uint32_t id,uint32_t p){auto*t=find(id);if(!t||t->state==ThreadState::Terminated)return false;t->priority=p;return true;}
+ uint32_t createEvent(bool initial=false){KernelObject o{};o.handle=nextHandle_++;o.type=ObjectType::Event;o.signaled=initial;try{objects_.push_back(o);}catch(...){return 0;}return o.handle;}
+ uint32_t createSemaphore(uint32_t initial,uint32_t maximum){if(!maximum||initial>maximum)return 0;KernelObject o{};o.handle=nextHandle_++;o.type=ObjectType::Semaphore;o.count=initial;o.maximum=maximum;try{objects_.push_back(o);}catch(...){return 0;}return o.handle;}
+ uint32_t createMutex(uint32_t owner=0){if(owner&&(!find(owner)||find(owner)->state==ThreadState::Terminated))return 0;KernelObject o{};o.handle=nextHandle_++;o.type=ObjectType::Mutex;o.owner=owner;try{objects_.push_back(o);}catch(...){return 0;}return o.handle;}
+ bool signal(uint32_t h){auto*o=object(h);if(!o)return false;if(o->type==ObjectType::Event)o->signaled=true;else if(o->type==ObjectType::Semaphore){if(o->count>=o->maximum)return false;++o->count;}else return false;return true;}
+ bool resetEvent(uint32_t h){auto*o=object(h);if(!o||o->type!=ObjectType::Event)return false;o->signaled=false;return true;}
+ bool wait(uint32_t h,uint32_t tid){auto*o=object(h);auto*t=find(tid);if(!o||!t||t->state==ThreadState::Terminated)return false;if(o->type==ObjectType::Event){if(!o->signaled)return false;return true;}if(o->type==ObjectType::Semaphore){if(!o->count)return false;--o->count;return true;}if(o->type==ObjectType::Mutex){if(o->owner&&o->owner!=tid)return false;o->owner=tid;return true;}return false;}
+ bool releaseMutex(uint32_t h,uint32_t tid){auto*o=object(h);if(!o||o->type!=ObjectType::Mutex||o->owner!=tid)return false;o->owner=0;return true;}
+ bool closeObject(uint32_t h){auto it=std::find_if(objects_.begin(),objects_.end(),[&](const KernelObject&o){return o.handle==h;});if(it==objects_.end())return false;objects_.erase(it);return true;}
 };
 }
 
