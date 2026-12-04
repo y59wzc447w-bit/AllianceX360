@@ -23,7 +23,7 @@ The current Win32 shell defaults to the NXE-inspired theme. The local library su
 
 ## Known XEX limitations
 
-The current extractor supports only unencrypted XEX2 images with no compression or Basic zero-fill compression. Retail encrypted images and Normal/LZX compression are not yet supported. PE relocation handling, broad Kernel/XAM compatibility, XUI, authentic Xenos graphics, audio, and full dashboard execution remain incomplete.
+The current extractor supports only unencrypted XEX2 images with no compression or Basic zero-fill compression. Retail encrypted images and Normal/LZX compression are not yet supported. unsupported PE relocation types (the mapper now applies PE32 HIGHLOW base relocations), broad Kernel/XAM compatibility, XUI, authentic Xenos graphics, audio, and full dashboard execution remain incomplete.
 
 A static analysis of the user-supplied Dashboard XEX is documented in [docs/dash-xex-analysis.md](docs/dash-xex-analysis.md). The executable payload itself is not included in this repository.
 
