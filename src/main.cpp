@@ -646,9 +646,12 @@ static void BrowseAdd(){wchar_t p[32768]{};OPENFILENAMEW o{};o.lStructSize=sizeo
 // Supported extraction: unencrypted XEX2 with no compression or Basic zero-fill
 // compression. Retail AES and Normal/LZX compression are reported as unsupported.
 namespace alliance::runtime {
+struct XexPageDescriptor{uint32_t pageCount=0,sectionType=0;std::array<uint8_t,20> hash{};};
 struct XexMetadata{
  uint32_t moduleFlags=0,fileDataOffset=0,securityInfoOffset=0,entryPoint=0;
- uint32_t imageSize=0,loadAddress=0,pageDescriptorCount=0;
+ uint32_t imageSize=0,loadAddress=0,imageFlags=0,pageDescriptorCount=0,pageSize=0,totalDescribedPages=0;
+ std::array<uint32_t,4> pageCountsByType{};
+ std::vector<XexPageDescriptor> pageDescriptors;
  uint32_t fileFormatInfoOffset=0,fileFormatInfoSize=0,encryptionType=0,compressionType=0;
  uint32_t titleId=0,normalWindowSize=0,normalFirstBlockSize=0;
  std::array<uint8_t,20> normalFirstBlockHash{};
@@ -684,11 +687,31 @@ public:
   if(!m.securityInfoOffset||uint64_t(m.securityInfoOffset)+0x184ull>m.fileSize)return{XexLoadStatus::SecurityBounds,m};
   uint8_t sec[0x184]{};if(!readAt(f,m.securityInfoOffset,sec,sizeof sec,m.fileSize))return{XexLoadStatus::SecurityBounds,m};
   const uint32_t secHeaderSize=be32(sec),secImageSize=be32(sec+4);
-  m.imageSize=secImageSize;m.loadAddress=be32(sec+0x110);m.pageDescriptorCount=be32(sec+0x180);
+  m.imageSize=secImageSize;m.imageFlags=be32(sec+0x10c);m.loadAddress=be32(sec+0x110);m.pageDescriptorCount=be32(sec+0x180);
+  // XEX2 image flag 0x10000000 selects 4 KiB pages; otherwise pages are 64 KiB.
+  m.pageSize=(m.imageFlags&0x10000000u)?0x1000u:0x10000u;
   const uint64_t descriptorBytes=uint64_t(m.pageDescriptorCount)*0x18ull;
-  if(secHeaderSize<0x184||secHeaderSize>m.fileSize-m.securityInfoOffset||descriptorBytes>secHeaderSize-0x184ull)
+  if(secHeaderSize<0x184||secHeaderSize>m.fileSize-m.securityInfoOffset||descriptorBytes>secHeaderSize-0x184ull||m.pageDescriptorCount>65536)
    return{XexLoadStatus::SecurityBounds,m};
   if(!m.imageSize||uint64_t(m.loadAddress)+m.imageSize>0x100000000ull)return{XexLoadStatus::SecurityBounds,m};
+  // Each descriptor is { page_count << 4 | section_type, SHA-1 } in big-endian.
+  // Preserve unknown section types and hashes exactly; verification is a later stage.
+  try{m.pageDescriptors.reserve(m.pageDescriptorCount);}catch(...){return{XexLoadStatus::SecurityBounds,m};}
+  for(uint32_t n=0;n<m.pageDescriptorCount;++n){
+   uint8_t raw[0x18];const uint64_t at=uint64_t(m.securityInfoOffset)+0x184ull+uint64_t(n)*0x18ull;
+   if(!readAt(f,at,raw,sizeof raw,m.fileSize))return{XexLoadStatus::SecurityBounds,m};
+   const uint32_t info=be32(raw);XexPageDescriptor descriptor{};
+   descriptor.pageCount=info>>4;descriptor.sectionType=info&0x0fu;
+   std::copy(raw+4,raw+0x18,descriptor.hash.begin());
+   if(!descriptor.pageCount||descriptor.pageCount>0x0fffffffu-m.totalDescribedPages)
+    return{XexLoadStatus::SecurityBounds,m};
+   m.totalDescribedPages+=descriptor.pageCount;
+   if(descriptor.sectionType<4)m.pageCountsByType[descriptor.sectionType]+=descriptor.pageCount;
+   m.pageDescriptors.push_back(descriptor);
+  }
+  const uint64_t expectedPages=(uint64_t(m.imageSize)+m.pageSize-1)/m.pageSize;
+  if(m.totalDescribedPages<expectedPages||m.totalDescribedPages>expectedPages+1)
+   return{XexLoadStatus::SecurityBounds,m};
   if(tableEnd>m.securityInfoOffset)return{XexLoadStatus::HeaderBounds,m};
   for(uint32_t i=0;i<m.optionalHeaders;++i){
    uint8_t pair[8];if(!readAt(f,0x18ull+uint64_t(i)*8,pair,8,m.fileSize))return{XexLoadStatus::IoError,m};
@@ -1262,6 +1285,9 @@ static void AppendXexMetadataReport(const std::filesystem::path&path,std::wstrin
  report+=L"Image load address: "+hex32(m.loadAddress)+L"\n";
  report+=L"Image size: "+std::to_wstring(m.imageSize)+L" bytes\n";
  report+=L"Security page descriptors: "+std::to_wstring(m.pageDescriptorCount)+L"\n";
+ report+=L"Image page size: "+std::to_wstring(m.pageSize)+L" bytes\n";
+ report+=L"Pages covered by descriptors: "+std::to_wstring(m.totalDescribedPages)+L"\n";
+ report+=L"Page types (code/data/readonly/other): "+std::to_wstring(m.pageCountsByType[1])+L"/"+std::to_wstring(m.pageCountsByType[2])+L"/"+std::to_wstring(m.pageCountsByType[3])+L"/"+std::to_wstring(m.totalDescribedPages-m.pageCountsByType[1]-m.pageCountsByType[2]-m.pageCountsByType[3])+L"\n";
  if(m.hasExecutionInfo)report+=L"Title ID: "+hex32(m.titleId)+L"\n";
  if(!m.originalPeName.empty())report+=L"Original PE name: "+std::wstring(m.originalPeName.begin(),m.originalPeName.end())+L"\n";
  if(!m.staticLibraries.empty()){
