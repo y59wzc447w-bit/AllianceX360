@@ -14,6 +14,7 @@
 #include <deque>
 #include <cmath>
 #include <cstring>
+#include <unordered_map>
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
@@ -658,6 +659,124 @@ public:
   return{XexExtractStatus::Success,std::move(out)};
  }
 };
+}
+
+// XEX2 import-library directory parser and an explicit Xbox export registry.
+// Ordinals are retained as encoded by the XEX table; no guessed ordinal names
+// or host DLL addresses are substituted for console services.
+namespace alliance::runtime {
+struct XexImport {
+ uint32_t encodedValue=0;
+ uint16_t ordinal=0;
+};
+struct XexImportLibrary {
+ std::string name;
+ uint32_t id=0,version=0,minVersion=0;
+ std::vector<XexImport> imports;
+};
+enum class ImportParseStatus:uint8_t{Success,NoImportTable,IoError,MalformedHeader,MalformedStrings,MalformedLibrary,LimitExceeded};
+struct ImportParseResult {
+ ImportParseStatus status=ImportParseStatus::NoImportTable;
+ std::vector<XexImportLibrary> libraries;
+};
+class XexImportParser {
+ static uint32_t be32(const uint8_t*p){return(uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
+ static uint16_t be16(const uint8_t*p){return uint16_t((uint16_t(p[0])<<8)|p[1]);}
+ static bool range(uint64_t total,uint64_t off,uint64_t len){return off<=total&&len<=total-off;}
+ static bool readAt(std::ifstream&f,uint64_t off,void*out,size_t n,uint64_t total){
+  if(!range(total,off,n))return false;f.clear();f.seekg(static_cast<std::streamoff>(off));
+  f.read(static_cast<char*>(out),static_cast<std::streamsize>(n));return f.gcount()==static_cast<std::streamsize>(n);
+ }
+public:
+ ImportParseResult parse(const std::filesystem::path&path)const{
+  std::ifstream f(path,std::ios::binary);if(!f)return{ImportParseStatus::IoError,{}};
+  f.seekg(0,std::ios::end);auto end=f.tellg();if(end<0x18)return{ImportParseStatus::MalformedHeader,{}};
+  const uint64_t fileSize=uint64_t(end);uint8_t h[0x18];
+  if(!readAt(f,0,h,sizeof h,fileSize)||std::memcmp(h,"XEX2",4))return{ImportParseStatus::MalformedHeader,{}};
+  const uint32_t count=be32(h+20);if(count>4096||!range(fileSize,0x18,uint64_t(count)*8))return{ImportParseStatus::MalformedHeader,{}};
+  uint32_t importOffset=0;
+  for(uint32_t i=0;i<count;++i){
+   uint8_t pair[8];if(!readAt(f,0x18ull+uint64_t(i)*8,pair,8,fileSize))return{ImportParseStatus::MalformedHeader,{}};
+   if(be32(pair)==0x000103ffu){importOffset=be32(pair+4);break;}
+  }
+  if(!importOffset)return{ImportParseStatus::NoImportTable,{}};
+  uint8_t head[12];if(!readAt(f,importOffset,head,sizeof head,fileSize))return{ImportParseStatus::MalformedHeader,{}};
+  const uint32_t totalSize=be32(head),stringSize=be32(head+4),stringCount=be32(head+8);
+  if(totalSize<12||totalSize>16u*1024u*1024u||!range(fileSize,importOffset,totalSize)||
+     stringSize<4||stringSize>totalSize-8||stringCount>256)
+   return{ImportParseStatus::MalformedHeader,{}};
+  const uint64_t stringDataOffset=uint64_t(importOffset)+12;
+  const uint32_t stringBytes=stringSize-4;
+  if(!range(totalSize,12,stringBytes))return{ImportParseStatus::MalformedStrings,{}};
+  std::vector<std::string> strings;
+  try{strings.reserve(stringCount);}catch(...){return{ImportParseStatus::LimitExceeded,{}};}
+  uint32_t cursor=0;
+  for(uint32_t i=0;i<stringCount;++i){
+   if(cursor>=stringBytes)return{ImportParseStatus::MalformedStrings,{}};
+   std::string value;bool terminated=false;
+   while(cursor<stringBytes){
+    uint8_t ch;if(!readAt(f,stringDataOffset+cursor,&ch,1,fileSize))return{ImportParseStatus::MalformedStrings,{}};
+    ++cursor;if(!ch){terminated=true;break;}
+    if(value.size()>=255)return{ImportParseStatus::MalformedStrings,{}};
+    value.push_back(char(ch));
+   }
+   if(!terminated||value.empty())return{ImportParseStatus::MalformedStrings,{}};
+   strings.push_back(std::move(value));
+   cursor=(cursor+3u)&~3u;
+  }
+  uint64_t libraryCursor=12ull+stringSize-4;
+  // The format places library records immediately after the string table.
+  if(libraryCursor>totalSize)return{ImportParseStatus::MalformedLibrary,{}};
+  ImportParseResult result;result.status=ImportParseStatus::Success;
+  while(libraryCursor<totalSize){
+   if(totalSize-libraryCursor<0x28)return{ImportParseStatus::MalformedLibrary,{}};
+   uint8_t lib[0x28];if(!readAt(f,uint64_t(importOffset)+libraryCursor,lib,sizeof lib,fileSize))
+    return{ImportParseStatus::MalformedLibrary,{}};
+   const uint32_t libSize=be32(lib),id=be32(lib+0x18),version=be32(lib+0x1c),minVersion=be32(lib+0x20);
+   const uint16_t nameIndex=be16(lib+0x24),imports=be16(lib+0x26);
+   if(libSize<0x28||libSize>totalSize-libraryCursor||uint64_t(0x28)+uint64_t(imports)*4>libSize||
+      nameIndex>=strings.size())return{ImportParseStatus::MalformedLibrary,{}};
+   if(result.libraries.size()>=64)return{ImportParseStatus::LimitExceeded,{}};
+   XexImportLibrary library;library.name=strings[nameIndex];library.id=id;library.version=version;library.minVersion=minVersion;
+   try{library.imports.reserve(imports);}catch(...){return{ImportParseStatus::LimitExceeded,{}};}
+   for(uint16_t j=0;j<imports;++j){
+    uint8_t raw[4];uint64_t at=uint64_t(importOffset)+libraryCursor+0x28ull+uint64_t(j)*4;
+    if(!readAt(f,at,raw,4,fileSize))return{ImportParseStatus::MalformedLibrary,{}};
+    uint32_t encoded=be32(raw);library.imports.push_back({encoded,uint16_t(encoded&0xffffu)});
+   }
+   result.libraries.push_back(std::move(library));libraryCursor+=libSize;
+  }
+  return result;
+ }
+};
+struct XboxExport {
+ std::string name;
+ bool implemented=false;
+};
+class XboxExportRegistry {
+ std::unordered_map<std::string,std::unordered_map<uint16_t,XboxExport>> exports_;
+ static std::string normalize(std::string name){
+  for(char&c:name)if(c>='A'&&c<='Z')c=char(c-'A'+'a');
+  if(name=="xboxkrnl")name="xboxkrnl.exe";
+  if(name=="xam")name="xam.xex";
+  return name;
+ }
+public:
+ bool registerExport(const std::string&library,uint16_t ordinal,const std::string&name,bool implemented=false){
+  if(library.empty()||name.empty())return false;
+  auto&table=exports_[normalize(library)];
+  if(table.find(ordinal)!=table.end())return false;
+  table.emplace(ordinal,XboxExport{name,implemented});return true;
+ }
+ const XboxExport* resolve(const std::string&library,uint16_t ordinal)const{
+  auto lib=exports_.find(normalize(library));if(lib==exports_.end())return nullptr;
+  auto entry=lib->second.find(ordinal);return entry==lib->second.end()?nullptr:&entry->second;
+ }
+};
+static std::wstring FormatXexVersion(uint32_t v){
+ return std::to_wstring((v>>28)&15)+L"."+std::to_wstring((v>>24)&15)+L"."+
+        std::to_wstring((v>>8)&0xffff)+L"."+std::to_wstring(v&0xff);
+}
 }
 
 // Conservative PE32 image mapper for the unencrypted XEX payload.
