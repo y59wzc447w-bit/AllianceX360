@@ -14,6 +14,10 @@ if(BUILD_TESTING)
   target_compile_features(AllianceX360SchedulerTests PRIVATE cxx_std_20)
   add_test(NAME AllianceX360.Scheduler COMMAND AllianceX360SchedulerTests)
 
+  add_executable(AllianceX360XexSecurityTests tests/xex_security_tests.cpp)
+  target_compile_features(AllianceX360XexSecurityTests PRIVATE cxx_std_20)
+  add_test(NAME AllianceX360.XexSecurity COMMAND AllianceX360XexSecurityTests)
+
   if(WIN32)
     add_executable(AllianceX360CryptoTests tests/xex_crypto_vectors.cpp)
     target_compile_features(AllianceX360CryptoTests PRIVATE cxx_std_20)
