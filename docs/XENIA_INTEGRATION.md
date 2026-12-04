@@ -16,7 +16,7 @@ AllianceX360 currently provides a Windows launcher scaffold. This document track
    - Validate executable and content paths before launch.
    - Quote Windows command-line arguments correctly.
    - Start the emulator with its own directory as working directory.
-   - Report launch failures and preserve logs.
+   - Report `CreateProcessW` launch failures with the Win32 error code; runtime log collection and exit-code monitoring remain future work.
 2. **Upstream build integration**
    - Pin an upstream Xenia revision rather than tracking a moving branch.
    - Build only supported Windows x64 configurations and document required toolchain/dependencies.
@@ -34,5 +34,6 @@ AllianceX360 currently provides a Windows launcher scaffold. This document track
 
 ## Current status
 
-- Repository is a launcher/customization scaffold, not an Xbox 360 emulator.
-- This document is a roadmap only. No Xenia core, dashboard compatibility patch, or game compatibility claim is included.
+- Added a process-boundary launch adapter in `src/main.cpp`: Windows argument quoting, validation of both paths, Xenia executable directory as working directory, and Win32 launch-error reporting.
+- The repository remains a launcher/customization scaffold, not an Xbox 360 emulator. Xenia core is not vendored or linked; this change starts a user-provided Xenia executable.
+- No dashboard compatibility patch or game compatibility claim is included.
