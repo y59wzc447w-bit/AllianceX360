@@ -27,6 +27,18 @@ int main(){
     check(!s.wait(e,t),"reset event blocks again without timeout");
   }
   {
+    Scheduler s; auto e=s.createEvent(false); auto t=s.create(1);
+    check(!s.wait(e,t,2),"timed wait blocks");
+    check(!s.wait(e,t,3),"nested wait is rejected");
+    s.tick(1);
+    check(s.thread(t)->state==ThreadState::Waiting,"wait remains pending before deadline");
+    s.tick(1);
+    check(s.thread(t)->state==ThreadState::Ready,"wait timeout wakes thread");
+    check(s.waitTimedOut(t),"timeout result is observable");
+    check(s.wait(e,t,1)==false,"new wait can start after timeout");
+    check(!s.waitTimedOut(t),"new wait clears stale timeout result");
+  }
+  {
     Scheduler s; auto sem=s.createSemaphore(0,2); auto t=s.create(1);
     check(sem&&t,"create semaphore and thread");
     check(!s.wait(sem,t,5),"empty semaphore blocks");
