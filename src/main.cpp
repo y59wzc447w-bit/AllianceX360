@@ -78,6 +78,8 @@ class Scheduler {
  Thread* find(uint32_t id){for(auto& t:threads_)if(t.id==id)return &t;return nullptr;}
  KernelObject* object(uint32_t h){for(auto&o:objects_)if(o.handle==h)return &o;return nullptr;}
 public:
+ Thread* thread(uint32_t id){return find(id);}
+
  uint32_t create(uint32_t priority,const PpcContext& initial={}){
   if(nextId_==0)return 0;
   Thread t{};t.id=nextId_++;t.priority=priority;t.context=initial;t.state=ThreadState::Ready;
@@ -210,6 +212,28 @@ public:
  }
 };
 }
+ 
+// Cooperative guest execution bridge: schedules a kernel thread and advances its
+// PPC context through bounded instruction quanta. Faults stop that guest thread.
+namespace alliance::runtime {
+enum class ExecutionStop:uint8_t{QuantumComplete,NoRunnableThread,MemoryFault,UnsupportedInstruction};
+struct ExecutionReport{ExecutionStop stop=ExecutionStop::NoRunnableThread;uint32_t threadId=0,instructions=0,faultInstruction=0;};
+class ExecutionLoop{
+ PpcCore cpu_; alliance::kernel::Scheduler& scheduler_; AddressSpace& memory_;
+public:
+ ExecutionLoop(alliance::kernel::Scheduler& s,AddressSpace& m):scheduler_(s),memory_(m){}
+ ExecutionReport runQuantum(uint32_t budget=1000){
+  auto*t=scheduler_.schedule();if(!t)return{ExecutionStop::NoRunnableThread,0,0,0};
+  const uint32_t id=t->id;auto*live=scheduler_.thread(id);if(!live)return{ExecutionStop::NoRunnableThread,0,0,0};
+  for(uint32_t n=0;n<budget;++n){auto result=cpu_.step(live->context,memory_);
+   if(result.status==CpuStatus::MemoryFault){scheduler_.terminate(id);return{ExecutionStop::MemoryFault,id,n,result.instruction};}
+   if(result.status==CpuStatus::UnsupportedInstruction){scheduler_.terminate(id);return{ExecutionStop::UnsupportedInstruction,id,n,result.instruction};}
+  }
+  return{ExecutionStop::QuantumComplete,id,budget,0};
+ }
+};
+}
+
 
 // Xbox 360 GPU is not emulated here: this deterministic software command processor
 // is a testable abstraction for render-state and framebuffer plumbing.
