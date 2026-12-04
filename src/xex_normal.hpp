@@ -29,6 +29,7 @@ inline bool ExtractXexNormalLzxStream(
                                  firstBlockHash, &verifiedBytes))
     return false;
 
+  std::vector<uint8_t> extracted;
   try {
     size_t offset = 0;
     size_t blockSize = firstBlockSize;
@@ -55,9 +56,9 @@ inline bool ExtractXexNormalLzxStream(
           break;
         }
         if (chunkSize > blockEnd - cursor ||
-            chunkSize > maxOutputBytes - lzxStream.size())
+            chunkSize > maxOutputBytes - extracted.size())
           return false;
-        lzxStream.insert(lzxStream.end(),
+        extracted.insert(extracted.end(),
                          decryptedData.begin() + cursor,
                          decryptedData.begin() + cursor + chunkSize);
         cursor += chunkSize;
@@ -72,14 +73,12 @@ inline bool ExtractXexNormalLzxStream(
       blockSize = nextBlockSize;
     }
   } catch (...) {
-    lzxStream.clear();
     return false;
   }
 
-  if (lzxStream.empty()) {
-    lzxStream.clear();
+  if (extracted.empty())
     return false;
-  }
+  lzxStream.swap(extracted);
   return true;
 }
 
