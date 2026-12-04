@@ -1265,7 +1265,36 @@ case WM_SIZE:LayoutDashboard(h);return 0;
 
 case WM_GETMINMAXINFO:{auto*mm=reinterpret_cast<MINMAXINFO*>(l);mm->ptMinTrackSize.x=680;mm->ptMinTrackSize.y=520;return 0;}
 case WM_ERASEBKGND:return 1;
-case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);COLORREF bg=RGB(16,22,34),accent=RGB(90,180,255);if(gMode==L"Blades"){bg=RGB(5,32,74);accent=RGB(70,190,255);}else if(gMode==L"NXE"){bg=RGB(18,55,31);accent=RGB(120,235,130);}else{bg=RGB(16,22,34);accent=RGB(125,190,255);}HBRUSH b=CreateSolidBrush(bg);FillRect(dc,&r,b);DeleteObject(b);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(244,247,255));SelectObject(dc,gTitle);const wchar_t*title=L"AllianceX360 Dashboard";TextOutW(dc,24,22,title,(int)wcslen(title));SelectObject(dc,gFont);SetTextColor(dc,accent);std::wstring sub=L"Mode: "+gMode+L"   ·   XEX2 container inspection · game execution not implemented";TextOutW(dc,24,55,sub.c_str(),(int)sub.size());HPEN pen=CreatePen(PS_SOLID,2,accent);auto old=SelectObject(dc,pen);MoveToEx(dc,24,72,nullptr);LineTo(dc,674,72);SelectObject(dc,old);DeleteObject(pen);EndPaint(h,&ps);return 0;}
+case WM_PAINT:{
+ PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r{};GetClientRect(h,&r);
+ COLORREF bg=RGB(13,19,31),accent=RGB(95,190,255),panel=RGB(25,34,49),muted=RGB(151,169,190);
+ if(gMode==L"Blades"){bg=RGB(4,25,57);accent=RGB(64,190,255);panel=RGB(10,48,87);}
+ else if(gMode==L"NXE"){bg=RGB(12,39,26);accent=RGB(123,226,137);panel=RGB(23,62,39);}
+ HBRUSH back=CreateSolidBrush(bg);FillRect(dc,&r,back);DeleteObject(back);
+ SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(246,249,255));
+ if(gTitle)SelectObject(dc,gTitle);
+ const wchar_t*title=L"AllianceX360";TextOutW(dc,24,15,title,(int)wcslen(title));
+ if(gFont)SelectObject(dc,gFont);
+ SetTextColor(dc,accent);
+ const std::wstring tagline=L"XBOX 360 EXPERIENCE     /     "+gMode+L" DASHBOARD";
+ TextOutW(dc,26,49,tagline.c_str(),(int)tagline.size());
+ HPEN accentPen=CreatePen(PS_SOLID,3,accent);HGDIOBJ oldPen=SelectObject(dc,accentPen);
+ MoveToEx(dc,24,75,nullptr);LineTo(dc,std::max(24,r.right-24),75);
+ SelectObject(dc,oldPen);DeleteObject(accentPen);
+ // Subtle section backplates give the library and details area an NXE-style panel treatment.
+ HBRUSH panelBrush=CreateSolidBrush(panel);HPEN edge=CreatePen(PS_SOLID,1,RGB(48,66,86));
+ oldPen=SelectObject(dc,edge);HGDIOBJ oldBrush=SelectObject(dc,panelBrush);
+ RoundRect(dc,18,176,std::max(140,r.right-18),std::max(300,r.bottom-178),12,12);
+ RoundRect(dc,18,std::max(300,r.bottom-174),std::max(140,r.right-18),std::max(340,r.bottom-136),10,10);
+ SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(panelBrush);DeleteObject(edge);
+ SetTextColor(dc,muted);
+ const wchar_t*libraryLabel=L"MY GAME LIBRARY";TextOutW(dc,25,158,libraryLabel,(int)wcslen(libraryLabel));
+ const wchar_t*detailsLabel=L"SELECTED TITLE";TextOutW(dc,25,r.bottom-195,detailsLabel,(int)wcslen(detailsLabel));
+ const wchar_t*footer=L"LOCAL LIBRARY  •  XEX INSPECTION  •  WINDOWS APP LAUNCH";
+ SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);
+ TextOutW(dc,std::max(24,r.right-extent.cx-24),r.bottom-29,footer,(int)wcslen(footer));
+ EndPaint(h,&ps);return 0;
+}
 case WM_DESTROY:Save();if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);PostQuitMessage(0);return 0;
 }return DefWindowProcW(h,msg,w,l);}
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=WndProc;wc.lpszClassName=L"AllianceStandaloneDashboard";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&wc);HWND h=CreateWindowW(wc.lpszClassName,L"AllianceX360 Dashboard",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,900,700,nullptr,nullptr,inst,nullptr);if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){TranslateMessage(&m);DispatchMessageW(&m);}return (int)m.wParam;}
