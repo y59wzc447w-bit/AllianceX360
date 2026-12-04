@@ -82,3 +82,7 @@ endif()
   add_executable(AllianceX360PpcInterpreterTests tests/ppc_interpreter_tests.cpp)
   target_compile_features(AllianceX360PpcInterpreterTests PRIVATE cxx_std_20)
   add_test(NAME AllianceX360.PpcInterpreter COMMAND AllianceX360PpcInterpreterTests)
+
+  add_executable(AllianceX360GuestRunnerTests tests/ppc_guest_runner_tests.cpp)
+  target_compile_features(AllianceX360GuestRunnerTests PRIVATE cxx_std_20)
+  add_test(NAME AllianceX360.GuestRunner COMMAND AllianceX360GuestRunnerTests)
