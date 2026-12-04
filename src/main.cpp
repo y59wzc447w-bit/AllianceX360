@@ -14,6 +14,7 @@
 #include <fstream>
 #include <cstdint>
 #include <array>
+#include <bit>
 #include <deque>
 #include <cmath>
 #include <chrono>
@@ -172,7 +173,7 @@ public:
   switch(op){
   case 10:{uint32_t bf=(ins>>23)&7;uint32_t lhs=uint32_t(c.gpr[ra]);uint32_t rhs=imm;uint32_t nibble=lhs<rhs?8u:(lhs>rhs?4u:2u);if(c.xer&0x80000000u)nibble|=1u;unsigned sh=28-bf*4;c.cr=(c.cr&~(0xfu<<sh))|(nibble<<sh);break;}
   case 11:{uint32_t bf=(ins>>23)&7;setCrField(c,bf,int32_t(uint32_t(c.gpr[ra])),int32_t(sx16(imm)));break;}
-  case 7:c.gpr[rt]=uint32_t(int32_t(c.gpr[ra])*int32_t(int16_t(imm)));break; // mulli
+  case 7:c.gpr[rt]=uint32_t(int64_t(int32_t(c.gpr[ra]))*int64_t(int16_t(imm)));break; // mulli
   case 8:{uint32_t lhs=uint32_t(c.gpr[ra]),rhs=sx16(imm);uint64_t sub=uint64_t(~lhs)+rhs+1u;c.gpr[rt]=uint32_t(sub);c.xer=(c.xer&~0x20000000u)|((sub>>32)?0x20000000u:0);break;} // subfic, CA
   case 12:{uint64_t sum=uint64_t(uint32_t(c.gpr[ra]))+sx16(imm);c.gpr[rt]=uint32_t(sum);c.xer=(c.xer&~0x20000000u)|((sum>>32)?0x20000000u:0);break;} // addic
   case 13:{uint64_t sum=uint64_t(uint32_t(c.gpr[ra]))+sx16(imm);c.gpr[rt]=uint32_t(sum);c.xer=(c.xer&~0x20000000u)|((sum>>32)?0x20000000u:0);uint32_t v=uint32_t(sum),nib=int32_t(v)<0?8u:(v?4u:2u);if(c.xer&0x80000000u)nib|=1u;c.cr=(c.cr&0x0fffffff)|(nib<<28);break;} // addic.
@@ -207,7 +208,7 @@ public:
    case 10:{uint64_t sum=uint64_t(uint32_t(c.gpr[ra]))+uint32_t(c.gpr[rb]);c.gpr[rt]=uint32_t(sum);c.xer=(c.xer&~0x20000000u)|((sum>>32)?0x20000000u:0);if(rc)record(uint32_t(sum));break;}
    case 138:{uint64_t sum=uint64_t(uint32_t(c.gpr[ra]))+uint32_t(c.gpr[rb])+((c.xer>>29)&1u);c.gpr[rt]=uint32_t(sum);c.xer=(c.xer&~0x20000000u)|((sum>>32)?0x20000000u:0);if(rc)record(uint32_t(sum));break;}
    case 136:{uint64_t sub=uint64_t(~uint32_t(c.gpr[ra]))+uint32_t(c.gpr[rb])+((c.xer>>29)&1u);c.gpr[rt]=uint32_t(sub);c.xer=(c.xer&~0x20000000u)|((sub>>32)?0x20000000u:0);if(rc)record(uint32_t(sub));break;}
-   case 235:{uint32_t v=uint32_t(int32_t(c.gpr[ra])*int32_t(c.gpr[rb]));c.gpr[rt]=v;if(rc)record(v);break;}
+   case 235:{uint32_t v=uint32_t(int64_t(int32_t(c.gpr[ra]))*int64_t(int32_t(c.gpr[rb])));c.gpr[rt]=v;if(rc)record(v);break;}
    case 491:{int32_t a=int32_t(c.gpr[ra]),b=int32_t(c.gpr[rb]);uint32_t v=(b==0||(a==INT32_MIN&&b==-1))?0:uint32_t(a/b);c.gpr[rt]=v;if(rc)record(v);break;}
    case 459:{uint32_t a=uint32_t(c.gpr[ra]),b=uint32_t(c.gpr[rb]);uint32_t v=b?a/b:0;c.gpr[rt]=v;if(rc)record(v);break;}
    case 26:{uint32_t v=uint32_t(c.gpr[rt]);c.gpr[ra]=v?uint32_t(std::countl_zero(v)):32u;if(rc)record(uint32_t(c.gpr[ra]));break;}
