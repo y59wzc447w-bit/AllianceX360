@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <Xinput.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <commdlg.h>
@@ -25,6 +26,7 @@
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
+#pragma comment(lib,"xinput.lib")
 
 // Minimal guest-address-space primitive for future XEX loading.
 // It deliberately does not map guest addresses into host pointers or execute code.
@@ -589,6 +591,9 @@ static const wchar_t* gCarouselIcons[]={L"G",L"S",L"M",L"V",L"!"};
 static int gCarouselIndex=0;
 static double gCarouselPosition=0.0;
 static bool gCarouselAnimating=false;
+static DWORD gControllerIndex=DWORD(-1);
+static WORD gPreviousControllerButtons=0;
+static DWORD gControllerLastPoll=0;
 static std::wstring SettingsPath(){wchar_t root[MAX_PATH]{};SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,root);std::filesystem::path d=std::filesystem::path(root)/L"AllianceX360";std::filesystem::create_directories(d);return (d/L"standalone-dashboard.ini").wstring();}
 static void Save(){auto f=SettingsPath();WritePrivateProfileStringW(L"Dashboard",L"Mode",gMode.c_str(),f.c_str());wchar_t n[16]{};wsprintfW(n,L"%u",(unsigned)gItems.size());WritePrivateProfileStringW(L"Library",L"Count",n,f.c_str());for(size_t i=0;i<gItems.size();++i){wchar_t k[32]{};wsprintfW(k,L"Item%u",(unsigned)i);WritePrivateProfileStringW(L"Library",k,gItems[i].c_str(),f.c_str());}}
 static std::wstring Lower(std::wstring value){std::transform(value.begin(),value.end(),value.begin(),[](wchar_t c){return (wchar_t)towlower(c);});return value;}
@@ -1346,7 +1351,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM w,LPARAM l){switch(msg){
 case WM_CREATE:
  gFont=CreateFontW(17,0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  gTitle=CreateFontW(27,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
- gPanelBrush=CreateSolidBrush(RGB(20,34,25));gEditBrush=CreateSolidBrush(RGB(24,38,31));
+ gPanelBrush=CreateSolidBrush(RGB(20,34,25));gEditBrush=CreateSolidBrush(RGB(24,38,31));SetTimer(h,2,50,null);
  {HWND b=CreateWindowW(L"BUTTON",L"XEX INSPECT",WS_CHILD|WS_VISIBLE,514,82,160,42,h,(HMENU)ID_RUNTIME,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Blades",WS_CHILD|WS_VISIBLE,24,82,150,42,h,(HMENU)ID_MODE_BLADES,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"NXE",WS_CHILD|WS_VISIBLE,184,82,150,42,h,(HMENU)ID_MODE_NXE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Metro",WS_CHILD|WS_VISIBLE,344,82,150,42,h,(HMENU)ID_MODE_METRO,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
  gList=CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,24,145,650,300,h,(HMENU)ID_LIST,nullptr,nullptr);SendMessageW(gList,LB_SETITEMHEIGHT,0,42);
  {HWND b=CreateWindowW(L"BUTTON",L"+ ADD EXE / XEX",WS_CHILD|WS_VISIBLE,24,460,180,42,h,(HMENU)ID_ADD,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"▶ START GAME",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,214,460,180,42,h,(HMENU)ID_LAUNCH,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"REMOVE",WS_CHILD|WS_VISIBLE,404,460,150,42,h,(HMENU)ID_REMOVE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"EXTRACT PE",WS_CHILD|WS_VISIBLE,564,460,140,42,h,(HMENU)ID_RUNTIME_EXTRACT,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
@@ -1357,7 +1362,24 @@ case WM_CREATE:
  SendMessageW(gList,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gSearch,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gSort,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gDetails,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gStatus,WM_SETFONT,(WPARAM)gFont,TRUE);Load();LayoutDashboard(h);UpdateSelectionInfo();return 0;
 case WM_COMMAND:switch(LOWORD(w)){case ID_SEARCH:if(HIWORD(w)==EN_CHANGE){Refresh();UpdateSelectionInfo();}return 0;case ID_LIST:if(HIWORD(w)==LBN_DBLCLK)Launch();else if(HIWORD(w)==LBN_SELCHANGE)UpdateSelectionInfo();return 0;case ID_SORT:if(HIWORD(w)==CBN_SELCHANGE){Refresh();UpdateSelectionInfo();}return 0;case ID_RUNTIME:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok)AppendXexImportReport(gItems[n],report);MessageBoxW(h,report.c_str(),ok?L"XEX2 container inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}case ID_MODE_BLADES:Mode(L"Blades");return 0;case ID_MODE_NXE:Mode(L"NXE");return 0;case ID_MODE_METRO:Mode(L"Metro");return 0;case ID_ADD:BrowseAdd();return 0;case ID_LAUNCH:Launch();return 0;case ID_RUNTIME_EXTRACT:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}case ID_REFRESH:Refresh();UpdateSelectionInfo();SetStatus(L"Library refreshed.");return 0;case ID_REMOVE:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX){gItems.erase(gItems.begin()+n);Refresh();Save();UpdateSelectionInfo();SetStatus(L"Removed from library.");}else SetStatus(L"Select an item to remove.");return 0;}}return 0;
 case WM_SIZE:LayoutDashboard(h);InvalidateRect(h,nullptr,FALSE);return 0;
-case WM_TIMER:if(w==1){double target=double(gCarouselIndex);double delta=target-gCarouselPosition;if(std::abs(delta)<0.015){gCarouselPosition=target;gCarouselAnimating=false;KillTimer(h,1);}else gCarouselPosition+=delta*0.24;InvalidateRect(h,nullptr,FALSE);}return 0;
+case WM_TIMER:
+ if(w==1){double target=double(gCarouselIndex);double delta=target-gCarouselPosition;if(std::abs(delta)<0.015){gCarouselPosition=target;gCarouselAnimating=false;KillTimer(h,1);}else gCarouselPosition+=delta*0.24;InvalidateRect(h,nullptr,FALSE);return 0;}
+ if(w==2){
+  DWORD now=GetTickCount();if(now-gControllerLastPoll<45)return 0;gControllerLastPoll=now;
+  XINPUT_STATE state{};DWORD found=DWORD(-1);
+  if(gControllerIndex< XUSER_MAX_COUNT&&XInputGetState(gControllerIndex,&state)==ERROR_SUCCESS)found=gControllerIndex;
+  else {for(DWORD i=0;i<XUSER_MAX_COUNT;++i){XINPUT_STATE probe{};if(XInputGetState(i,&probe)==ERROR_SUCCESS){found=i;state=probe;break;}}}
+  if(found==DWORD(-1)){if(gControllerIndex!=DWORD(-1)){gControllerIndex=DWORD(-1);gPreviousControllerButtons=0;SetStatus(L"Xbox controller disconnected. Keyboard remains available.");}return 0;}
+  if(gControllerIndex!=found){gControllerIndex=found;gPreviousControllerButtons=0;SetStatus(L"Xbox controller connected (XInput).");}
+  WORD buttons=state.Gamepad.wButtons;WORD pressed=WORD(buttons&~gPreviousControllerButtons);gPreviousControllerButtons=buttons;
+  bool left=(pressed&XINPUT_GAMEPAD_DPAD_LEFT)!=0||state.Gamepad.sThumbLX<-18000;
+  bool right=(pressed&XINPUT_GAMEPAD_DPAD_RIGHT)!=0||state.Gamepad.sThumbLX>18000;
+  if(left||right){gCarouselIndex=(gCarouselIndex+(right?1:4))%5;gCarouselAnimating=true;SetTimer(h,1,16,nullptr);InvalidateRect(h,nullptr,FALSE);}
+  if(pressed&XINPUT_GAMEPAD_A){if(gCarouselIndex==0){SetFocus(gList);SetStatus(L"Games selected — controller A confirmed.");}else if(gCarouselIndex==1)SetStatus(L"SOCIAL selected. Xbox network services are not implemented.");else if(gCarouselIndex==2)SetStatus(L"MUSIC selected. Playback is not implemented.");else if(gCarouselIndex==3)SetStatus(L"VIDEO selected. Playback is not implemented.");else SetStatus(L"SYSTEM selected. Settings are coming next.");}
+  if(pressed&XINPUT_GAMEPAD_B){SetFocus(gList);SetStatus(L"Back: focused local game library.");}
+  if(pressed&XINPUT_GAMEPAD_START)SetStatus(L"Dashboard options: use keyboard shortcuts or select a library action.");
+  return 0;
+ }return 0;
 
 case WM_GETMINMAXINFO:{auto*mm=reinterpret_cast<MINMAXINFO*>(l);mm->ptMinTrackSize.x=800;mm->ptMinTrackSize.y=720;return 0;}
 case WM_ERASEBKGND:return 1;
@@ -1459,6 +1481,6 @@ case WM_PAINT:{
  SetTextColor(dc,RGB(126,168,132));const wchar_t*footer=L"A  SELECT     B  BACK     START  OPTIONS";SIZE extent{};GetTextExtentPoint32W(dc,footer,(int)wcslen(footer),&extent);TextOutW(dc,std::max(24,width-extent.cx-24),height-29,footer,(int)wcslen(footer));
  EndPaint(h,&ps);return 0;
 }
-case WM_DESTROY:Save();if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);if(gPanelBrush)DeleteObject(gPanelBrush);if(gEditBrush)DeleteObject(gEditBrush);PostQuitMessage(0);return 0;
+case WM_DESTROY:KillTimer(h,1);KillTimer(h,2);Save();if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);if(gPanelBrush)DeleteObject(gPanelBrush);if(gEditBrush)DeleteObject(gEditBrush);PostQuitMessage(0);return 0;
 }return DefWindowProcW(h,msg,w,l);}
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){ACCEL keys[]={{FVIRTKEY|FCONTROL,'O',ID_ADD},{FVIRTKEY,VK_RETURN,ID_LAUNCH},{FVIRTKEY,VK_DELETE,ID_REMOVE},{FVIRTKEY,VK_F1,ID_RUNTIME},{FVIRTKEY,VK_F2,ID_RUNTIME_EXTRACT},{FVIRTKEY,VK_F5,ID_REFRESH}};gAccelerators=CreateAcceleratorTableW(keys,(int)(sizeof(keys)/sizeof(keys[0])));WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=WndProc;wc.lpszClassName=L"AllianceStandaloneDashboard";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&wc);HWND h=CreateWindowW(wc.lpszClassName,L"AllianceX360 Dashboard",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,900,700,nullptr,nullptr,inst,nullptr);if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){if(!gAccelerators||!TranslateAcceleratorW(h,gAccelerators,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}if(gAccelerators)DestroyAcceleratorTable(gAccelerators);return (int)m.wParam;}
