@@ -922,10 +922,30 @@ public:
         if(!LoadXexNormalLzxImage(payload,m.normalFirstBlockSize,
              m.normalFirstBlockHash,windowBits,extracted.image,MaxImageSize))
          return false;
-       }else{
+       }else if(m.compressionType==0){
         if(m.imageSize>payloadSize)return false;
         extracted.image.assign(decryptedFile.begin()+payloadOffset,
                                decryptedFile.begin()+payloadOffset+m.imageSize);
+       }else{
+        if(m.fileFormatInfoSize<16||(m.fileFormatInfoSize-8)%8||
+           uint64_t(m.fileFormatInfoOffset)+m.fileFormatInfoSize>decryptedFile.size())
+         return false;
+        extracted.image.assign(m.imageSize,0);
+        size_t input=payloadOffset,output=0;
+        const uint32_t blocks=(m.fileFormatInfoSize-8)/8;
+        for(uint32_t i=0;i<blocks;++i){
+         const size_t at=static_cast<size_t>(m.fileFormatInfoOffset)+8u+size_t(i)*8u;
+         const uint32_t dataSize=be32(decryptedFile.data()+at);
+         const uint32_t zeroSize=be32(decryptedFile.data()+at+4);
+         if(uint64_t(dataSize)+zeroSize>extracted.image.size()-output||
+            dataSize>decryptedFile.size()-input)return false;
+         if(dataSize){
+          std::copy_n(decryptedFile.data()+input,dataSize,extracted.image.data()+output);
+          input+=dataSize;output+=dataSize;
+         }
+         output+=zeroSize;
+        }
+        if(output!=extracted.image.size())return false;
        }
        if(extracted.image.size()!=m.imageSize||!validPe(extracted.image)){
         extracted.image.clear();return false;
