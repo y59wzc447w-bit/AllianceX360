@@ -650,3 +650,40 @@ inline bool ResolveLzxMatchDistance(uint32_t slot, uint32_t windowBits,
 }
 
 }  // namespace alliance::runtime
+struct LzxDecodedMatch {
+  uint32_t length = 0;
+  uint32_t distance = 0;
+};
+
+// Decode a complete match's length and distance fields from one main-tree
+// match symbol. Offset registers are copied and committed only after all
+// fields decode successfully.
+inline bool DecodeLzxMatch(
+    uint32_t mainSymbol, uint32_t windowBits,
+    const LzxHuffmanTable& lengthTree, const LzxHuffmanTable& alignedTree,
+    LzxBitReader& reader, LzxRecentOffsets& recent,
+    LzxDecodedMatch& decoded) {
+  decoded = {};
+  if (windowBits < 15 || windowBits > 21 || mainSymbol < 256u)
+    return false;
+  const auto savedReader = reader.checkpoint();
+  LzxRecentOffsets stagedRecent = recent;
+  const uint32_t slots = 2u * windowBits - 2u;
+  LzxMatchCode code{};
+  if (!DecodeLzxMatchCode(mainSymbol, slots, lengthTree, reader, code)) {
+    reader.restore(savedReader);
+    return false;
+  }
+  uint32_t distance = 0;
+  if (!ResolveLzxMatchDistance(code.offsetSlot, windowBits, reader,
+                               stagedRecent, distance)) {
+    reader.restore(savedReader);
+    return false;
+  }
+  decoded.length = code.primaryLength;
+  decoded.distance = distance;
+  recent = stagedRecent;
+  return true;
+}
+
+
