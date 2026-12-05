@@ -282,5 +282,50 @@ int main() {
   assert(tokenOutput.size() == 3 && tokenOutput[1] == 65 &&
          tokenOutput[2] == 65 && tokenHistory.produced() == 3);
 
+  // Whole-block decoder consumes exactly the declared output size and
+  // commits the block atomically.
+  std::vector<uint8_t> blockMainLengths(256u + 8u * (2u * 15u - 2u), 0);
+  blockMainLengths[65] = 1; // single-symbol tree: every zero bit is 'A'
+  alliance::runtime::LzxCompressedBlockTrees blockTrees{};
+  assert(blockTrees.mainTree.build(blockMainLengths, 16));
+  std::vector<uint8_t> blockLengthLengths(249, 0);
+  blockLengthLengths[0] = 1;
+  assert(blockTrees.lengthTree.build(blockLengthLengths, 16));
+  alliance::runtime::LzxBlockHeader threeByteBlock{};
+  threeByteBlock.type = 1;
+  threeByteBlock.length = 3;
+  alliance::runtime::LzxBitReader threeLiteralBits(std::vector<uint8_t>{0, 0});
+  alliance::runtime::LzxHistoryWindow blockHistory(15);
+  alliance::runtime::LzxRecentOffsets blockRecent;
+  std::vector<uint8_t> blockOutput;
+  assert(alliance::runtime::DecodeLzxCompressedBlock(
+      threeByteBlock, blockTrees, 15, threeLiteralBits, blockHistory,
+      blockRecent, blockOutput, 32));
+  assert(blockHistory.produced() == 3 && blockOutput.size() == 3);
+  for (uint8_t byte : blockOutput) assert(byte == 65);
+
+  // A match that would exceed the declared block length must roll back all
+  // decoder state and output rather than leave a partially decoded block.
+  alliance::runtime::LzxCompressedBlockTrees matchBlockTrees{};
+  std::vector<uint8_t> onlyMatchLengths(blockMainLengths.size(), 0);
+  onlyMatchLengths[256] = 1;
+  assert(matchBlockTrees.mainTree.build(onlyMatchLengths, 16));
+  assert(matchBlockTrees.lengthTree.build(blockLengthLengths, 16));
+  alliance::runtime::LzxBlockHeader tooShortBlock{};
+  tooShortBlock.type = 1;
+  tooShortBlock.length = 1;
+  alliance::runtime::LzxBitReader oversizedMatchBits(std::vector<uint8_t>{0, 0});
+  alliance::runtime::LzxHistoryWindow rollbackHistory(15);
+  alliance::runtime::LzxRecentOffsets rollbackRecent;
+  std::vector<uint8_t> rollbackOutput{0x5a};
+  assert(!alliance::runtime::DecodeLzxCompressedBlock(
+      tooShortBlock, matchBlockTrees, 15, oversizedMatchBits, rollbackHistory,
+      rollbackRecent, rollbackOutput, 32));
+  assert(rollbackHistory.produced() == 0 && rollbackOutput.size() == 1 &&
+         rollbackOutput[0] == 0x5a);
+  assert(rollbackRecent.r0() == 1 && rollbackRecent.r1() == 1 &&
+         rollbackRecent.r2() == 1);
+  assert(oversizedMatchBits.byteOffset() == 0);
+
   return 0;
 }
