@@ -167,5 +167,27 @@ int main() {
   assert(recent.r0() == 9 && recent.r1() == 1 && recent.r2() == 1);
   assert(!recent.resolve(3, 0, recentDistance));
 
+  // Integrated match-distance resolver consumes slot-specific extra bits
+  // and performs the required R-register rotation for regular offsets.
+  alliance::runtime::LzxRecentOffsets integratedRecent;
+  alliance::runtime::LzxBitReader regularOffsetReader(std::vector<uint8_t>{0x00, 0x80});
+  uint32_t integratedDistance = 0;
+  assert(alliance::runtime::ResolveLzxMatchDistance(
+      4, 15, regularOffsetReader, integratedRecent, integratedDistance));
+  assert(integratedDistance == 3 && integratedRecent.r0() == 3);
+  alliance::runtime::LzxBitReader repeatOffsetReader(std::vector<uint8_t>{});
+  assert(alliance::runtime::ResolveLzxMatchDistance(
+      1, 15, repeatOffsetReader, integratedRecent, integratedDistance));
+  assert(integratedDistance == 1 && integratedRecent.r0() == 1 &&
+         integratedRecent.r1() == 3);
+
+  // Truncated regular-offset bits must fail without mutating recent registers.
+  alliance::runtime::LzxRecentOffsets unchangedRecent;
+  alliance::runtime::LzxBitReader truncatedOffsetReader(std::vector<uint8_t>{});
+  assert(!alliance::runtime::ResolveLzxMatchDistance(
+      4, 15, truncatedOffsetReader, unchangedRecent, integratedDistance));
+  assert(unchangedRecent.r0() == 1 && unchangedRecent.r1() == 1 &&
+         unchangedRecent.r2() == 1);
+
   return 0;
 }
