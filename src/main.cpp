@@ -1436,7 +1436,7 @@ static bool InspectXex(const std::filesystem::path& p,std::wstring& report){
  if(securityInfoOffset&&uint64_t(securityInfoOffset)+4>fileSize){report=L"Rejected XEX: security-info offset is outside the file.";return false;}
  report=L"XEX2 container inspection\n\nFile: "+p.filename().wstring()+L"\nFile size: "+std::to_wstring(fileSize)+L" bytes\nFile data offset: 0x";
  wchar_t hex[16]{};wsprintfW(hex,L"%08X",fileDataOffset);report+=hex;report+=L"\nSecurity-info offset: 0x";wsprintfW(hex,L"%08X",securityInfoOffset);report+=hex;
- report+=L"\\nOptional-header entries: "+std::to_wstring(optionalCount)+L"\\n\\nOptional-header keys:";
+ report+=L"\nOptional-header entries: "+std::to_wstring(optionalCount)+L"\n\\nOptional-header keys:";
  if(fileSize>256ull*1024ull*1024ull){report=L"Rejected XEX: file exceeds 256 MiB inspection safety limit.";return false;}
  std::vector<uint8_t> fileBytes;
  try{fileBytes.resize(static_cast<size_t>(fileSize));}catch(...){report=L"Could not allocate bounded XEX inspection buffer.";return false;}
@@ -1444,8 +1444,8 @@ static bool InspectXex(const std::filesystem::path& p,std::wstring& report){
  if(in.gcount()!=static_cast<std::streamsize>(fileBytes.size())){report=L"Could not read complete XEX file for structured header validation.";return false;}
  alliance::runtime::Xex2HeaderView parsedHeader;
  if(!alliance::runtime::ParseXex2Header(fileBytes,parsedHeader)){report=L"XEX2 fixed header or optional-header table failed structured validation.";return false;}
- for(const auto& item:parsedHeader.optionalHeaders){uint32_t key=item.key,value=item.value;report+=L"\\n  0x";wsprintfW(hex,L"%08X",key);report+=hex;report+=L"  value 0x";wsprintfW(hex,L"%08X",value);report+=hex;}
- report+=L"\n\nStructural bounds checks passed. This is a parser/inspector only: Xbox CPU execution, virtual memory, relocations, imports, kernel syscalls, XAM/XUI, graphics and audio services are not implemented; it cannot run XEX game code.";
+ for(const auto& item:parsedHeader.optionalHeaders){uint32_t key=item.key,value=item.value;report+=L"\n  0x";wsprintfW(hex,L"%08X",key);report+=hex;report+=L"  value 0x";wsprintfW(hex,L"%08X",value);report+=hex;}
+ report+=L"\n\nXEX2 structural validation passed. This does not by itself prove the title is bootable: the runtime must still support its encryption/compression, PE mapping, relocations, imports and required kernel/XAM/XUI services.";
  return true;
 }
 static void AppendXexImportReport(const std::filesystem::path&path,std::wstring&report){
