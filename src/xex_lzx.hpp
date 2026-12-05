@@ -475,11 +475,12 @@ struct LzxCompressedBlockTrees {
 // the previous main/length lengths across blocks, so callers may pass their
 // retained arrays; this helper updates them transactionally on success.
 inline bool DecodeLzxCompressedBlockTrees(
-    LzxBitReader& reader, uint32_t windowBits, uint32_t blockType,
+    LzxBitReader& reader, uint32_t windowBits, const LzxBlockHeader& blockHeader,
     std::vector<uint8_t>& retainedMainLengths,
     std::vector<uint8_t>& retainedLengthLengths,
     LzxCompressedBlockTrees& trees) {
   trees = {};
+  const uint32_t blockType = blockHeader.type;
   if ((blockType != 1 && blockType != 2) ||
       windowBits < 15 || windowBits > 21)
     return false;
@@ -505,15 +506,10 @@ inline bool DecodeLzxCompressedBlockTrees(
     return false;
   }
   if (blockType == 2) {
-    std::vector<uint8_t> aligned(8);
-    for (auto& len : aligned) {
-      uint32_t value = 0;
-      if (!reader.readBits(3, value)) {
-        reader.restore(saved);
-        return false;
-      }
-      len = static_cast<uint8_t>(value);
-    }
+    // ALIGNED lengths were already consumed by ParseLzxBlockHeader;
+    // do not read them a second time after the main/length trees.
+    const std::vector<uint8_t> aligned(blockHeader.alignedLengths.begin(),
+                                       blockHeader.alignedLengths.end());
     if (!alignedTree.build(aligned, 7)) {
       reader.restore(saved);
       return false;
