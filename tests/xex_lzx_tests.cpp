@@ -3,11 +3,22 @@
 #include <cstdint>
 #include <vector>
 
+static std::vector<uint8_t> packLzxBits(const std::vector<uint8_t>& bits) {
+  std::vector<uint8_t> bytes;
+  for (size_t base = 0; base < bits.size(); base += 16) {
+    uint16_t word = 0;
+    for (size_t i = 0; i < 16 && base + i < bits.size(); ++i)
+      word |= uint16_t(bits[base + i] & 1u) << (15u - i);
+    bytes.push_back(static_cast<uint8_t>(word));
+    bytes.push_back(static_cast<uint8_t>(word >> 8));
+  }
+  return bytes;
+}
+
 int main() {
   alliance::runtime::LzxHuffmanTable table;
   assert(table.build({1, 2, 2}));
-  // LSB-first byte storage of a little-endian 16-bit LZX bit word:
-  // word 0x4000 is consumed as bits 0,1,0 -> symbols 0,1.
+  // LZX words are little-endian, but bits are consumed MSB-first.
   std::vector<uint8_t> bits{0x00, 0x40};
   alliance::runtime::LzxBitReader reader(bits);
   uint32_t symbol = 99;
@@ -18,5 +29,31 @@ int main() {
   assert(!invalid.build({0, 0, 0}));
   assert(!invalid.build({1, 1, 1})); // oversubscribed one-bit tree
   assert(!invalid.build({17}, 16));
+
+  // Pretree with two one-bit codes: symbol 0 => code 0,
+  // symbol 17 => code 1. Symbol 17 followed by four zero extra
+  // bits expands to a four-entry zero run.
+  std::vector<uint8_t> packedBits;
+  auto append = [&packedBits](uint32_t value, uint32_t count) {
+    for (uint32_t bit = count; bit; --bit)
+      packedBits.push_back(static_cast<uint8_t>((value >> (bit - 1)) & 1u));
+  };
+  for (uint32_t i = 0; i < 20; ++i)
+    append((i == 0 || i == 17) ? 1u : 0u, 4);
+  append(1, 1); // pretree symbol 17
+  append(0, 4); // run length = 4
+  auto codeLengthBytes = packLzxBits(packedBits);
+  alliance::runtime::LzxBitReader codeLengthReader(codeLengthBytes);
+  std::vector<uint8_t> codeLengths(4, 9);
+  assert(alliance::runtime::DecodeLzxCodeLengths(
+      codeLengthReader, codeLengths, 0, codeLengths.size()));
+  for (uint8_t length : codeLengths)
+    assert(length == 0);
+
+  // Truncated pretree must fail cleanly rather than partially decode.
+  alliance::runtime::LzxBitReader truncated(std::vector<uint8_t>{});
+  std::vector<uint8_t> unchanged(4, 3);
+  assert(!alliance::runtime::DecodeLzxCodeLengths(
+      truncated, unchanged, 0, unchanged.size()));
   return 0;
 }
