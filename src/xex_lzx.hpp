@@ -798,6 +798,33 @@ inline bool DecodeLzxCompressedBlock(
 }
 
 
+// Undo the LZX Intel E8 call-address transform. The CAB/LZX algorithm
+// examines at most the first 0xD00000 bytes and only rewrites operands whose
+// absolute target lies inside the declared uncompressed file.
+inline bool ApplyLzxIntelE8Transform(std::vector<uint8_t>& image,
+                                     uint32_t intelFileSize) {
+  if (intelFileSize == 0 || image.size() < 10 ||
+      intelFileSize > image.size())
+    return intelFileSize == 0;
+  const size_t limit = std::min<size_t>(image.size() - 10, 0xD00000u);
+  for (size_t i = 0; i < limit; ) {
+    if (image[i] != 0xE8) { ++i; continue; }
+    uint32_t raw = uint32_t(image[i+1]) | (uint32_t(image[i+2])<<8) |
+                   (uint32_t(image[i+3])<<16) | (uint32_t(image[i+4])<<24);
+    int32_t target = static_cast<int32_t>(raw);
+    const int64_t pos = static_cast<int64_t>(i);
+    if (target >= -pos && target < static_cast<int64_t>(intelFileSize)) {
+      const int64_t adjusted = target >= 0 ? int64_t(target)-pos
+                                           : int64_t(target)+intelFileSize;
+      const uint32_t encoded = static_cast<uint32_t>(static_cast<int32_t>(adjusted));
+      image[i+1]=uint8_t(encoded); image[i+2]=uint8_t(encoded>>8);
+      image[i+3]=uint8_t(encoded>>16); image[i+4]=uint8_t(encoded>>24);
+    }
+    i += 5;
+  }
+  return true;
+}
+
 // Decode a sequence of LZX blocks from the stream payload. The stream header
 // (Intel transform flag and optional file size) is consumed first. This stage
 // supports raw and Huffman-compressed blocks, preserves trees/history across
@@ -868,6 +895,8 @@ inline bool DecodeLzxStreamPayload(
     reader.restore(probe);
   }
   if (decoded.empty()) return false;
+  if (intelFlag && intelFileSize &&
+      !ApplyLzxIntelE8Transform(decoded, intelFileSize)) return false;
   output.swap(decoded);
   return true;
 }
