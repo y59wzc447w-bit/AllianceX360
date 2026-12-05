@@ -9,6 +9,8 @@ namespace alliance::crypto {
 
 // Explicitly supplied 128-bit image key. This is key-material plumbing only:
 // it does not derive retail/devkit keys or imply a particular XEX page cipher.
+enum class XexImageKeyParseStatus : uint8_t { NotConfigured, InvalidFormat, Ready };
+
 class XexImageKey {
   std::array<uint8_t, 16> bytes_{};
   bool valid_ = false;
@@ -65,5 +67,17 @@ public:
     return valid_ ? &bytes_ : nullptr;
   }
 };
+
+// Distinguish an absent setting from malformed key material. Failed parses
+// leave the destination key wiped and invalid.
+inline XexImageKeyParseStatus ParseXexImageKeySetting(std::string_view value,
+                                                       XexImageKey& key) noexcept {
+  if (value.empty()) {
+    key.parseHex({});
+    return XexImageKeyParseStatus::NotConfigured;
+  }
+  return key.parseHex(value) ? XexImageKeyParseStatus::Ready
+                             : XexImageKeyParseStatus::InvalidFormat;
+}
 
 } // namespace alliance::crypto
