@@ -895,9 +895,10 @@ public:
   return{XexExtractStatus::Success,std::move(out)};
  }
 
- // Encrypted XEX path. The provider must implement the authentic XEX page
- // transform and return a same-sized file copy; this method deliberately does
- // not substitute generic AES-CBC for the console's format-specific semantics.
+ // Encrypted XEX path. The provider must implement the XEX container's
+ // encryption/compression semantics and return a same-sized file copy. The
+ // built-in provider uses CBC with an explicitly supplied image/session key;
+ // it does not unwrap the per-file key using a console master key.
  XexExtractResult extractBaseImage(const std::filesystem::path&path,
                                    const XexDecryptProvider&provider)const{
   auto parsed=inspect(path);
