@@ -1992,7 +1992,7 @@ static LONG WINAPI AllianceUnhandledExceptionFilter(EXCEPTION_POINTERS* info){
   exceptionInfo.ExceptionPointers=info;
   exceptionInfo.ClientPointers=FALSE;
   MiniDumpWriteDump(GetCurrentProcess(),GetCurrentProcessId(),dump,
-    MiniDumpWithDataSegs|MiniDumpWithHandleData,&exceptionInfo,nullptr,nullptr);
+    static_cast<MINIDUMP_TYPE>(MiniDumpWithDataSegs|MiniDumpWithHandleData),&exceptionInfo,nullptr,nullptr);
   CloseHandle(dump);
  }
  return EXCEPTION_EXECUTE_HANDLER;
