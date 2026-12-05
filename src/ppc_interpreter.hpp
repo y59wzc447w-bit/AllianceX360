@@ -134,6 +134,16 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
     case 25: // oris
       s.gpr[ra] = s.gpr[rt] | ((insn & 0xffffu) << 16);
       break;
+    case 26: { // xori rA,rS,UIMM
+      const rs = rt;
+      s.gpr[ra] = s.gpr[rs] ^ (insn & 0xffffu);
+      break;
+    }
+    case 27: { // xoris rA,rS,UIMM
+      const rs = rt;
+      s.gpr[ra] = s.gpr[rs] ^ ((insn & 0xffffu) << 16);
+      break;
+    }
     case 32: // lwz
     case 33: { // lwzu
       const uint32_t addr = base() + static_cast<uint32_t>(imm);
