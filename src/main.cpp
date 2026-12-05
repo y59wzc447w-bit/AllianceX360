@@ -701,6 +701,8 @@ struct XexMetadata{
  uint32_t titleId=0,normalWindowSize=0,normalFirstBlockSize=0;
  std::array<uint8_t,20> normalFirstBlockHash{};
  std::array<uint8_t,20> imageHash{};
+ std::array<uint8_t,16> encryptedImageKey{};
+ bool hasEncryptedImageKey=false;
  std::vector<XexBasicBlockInfo> basicBlocks;
  bool hasNormalCompressionInfo=false;
  bool hasEntryPoint=false,hasFileFormatInfo=false,hasExecutionInfo=false;
@@ -740,7 +742,7 @@ public:
   if(!m.securityInfoOffset||uint64_t(m.securityInfoOffset)+0x184ull>m.fileSize)return{XexLoadStatus::SecurityBounds,m};
   uint8_t sec[0x184]{};if(!readAt(f,m.securityInfoOffset,sec,sizeof sec,m.fileSize))return{XexLoadStatus::SecurityBounds,m};
   const uint32_t secHeaderSize=be32(sec),secImageSize=be32(sec+4);
-  m.imageSize=secImageSize;m.imageFlags=be32(sec+0x10c);m.loadAddress=be32(sec+0x110);std::copy(sec+0x114,sec+0x128,m.imageHash.begin());m.pageDescriptorCount=be32(sec+0x180);
+  m.imageSize=secImageSize;m.imageFlags=be32(sec+0x10c);m.loadAddress=be32(sec+0x110);std::copy(sec+0x114,sec+0x128,m.imageHash.begin());std::copy(sec+0x150,sec+0x160,m.encryptedImageKey.begin());m.hasEncryptedImageKey=true;m.pageDescriptorCount=be32(sec+0x180);
   // XEX2 image flag 0x10000000 selects 4 KiB pages; otherwise pages are 64 KiB.
   m.pageSize=(m.imageFlags&0x10000000u)?0x1000u:0x10000u;
   const uint64_t descriptorBytes=uint64_t(m.pageDescriptorCount)*0x18ull;
@@ -1642,22 +1644,32 @@ static void Launch(){
  gGuestStatusLastUpdate=0;
  gGuestSession->title=path;
  auto& session=*gGuestSession;
- // Optional caller-supplied, already-unwrapped 128-bit XEX image/session key.
- // The value is read only for this launch, never logged, and wiped immediately.
+ // Inspect security info before boot so an explicitly selected XEX2 Devkit
+ // image can unwrap its per-image key without a manually supplied session key.
+ alliance::runtime::XexLoader diagnosticLoader;
+ const auto container=diagnosticLoader.inspect(path);
  char imageKeyHex[33]{};
  const DWORD keyLength=GetEnvironmentVariableA("ALLIANCE_XEX_IMAGE_KEY",imageKeyHex,
                                                static_cast<DWORD>(sizeof(imageKeyHex)));
  alliance::crypto::XexImageKey imageKey;
- const auto keyStatus=keyLength==32
+ auto keyStatus=keyLength==32
      ? alliance::crypto::ParseXexImageKeySetting(std::string_view(imageKeyHex,32),imageKey)
      : (keyLength!=0?alliance::crypto::XexImageKeyParseStatus::InvalidFormat
                     :alliance::crypto::XexImageKeyParseStatus::NotConfigured);
- const bool hasImageKey=keyStatus==alliance::crypto::XexImageKeyParseStatus::Ready;
  SecureZeroMemory(imageKeyHex,sizeof(imageKeyHex));
+ bool usedDevkitUnwrap=false;
+ if(keyStatus==alliance::crypto::XexImageKeyParseStatus::NotConfigured &&
+    container.metadata.hasEncryptedImageKey && container.metadata.encryptionType==1) {
+  usedDevkitUnwrap=alliance::runtime::UnwrapXex2DevkitImageKey(
+      container.metadata.encryptedImageKey,imageKey);
+  if(usedDevkitUnwrap)keyStatus=alliance::crypto::XexImageKeyParseStatus::Ready;
+ }
+ const bool hasImageKey=keyStatus==alliance::crypto::XexImageKeyParseStatus::Ready;
  alliance::runtime::XexDecryptProvider decryptProvider;
  if(hasImageKey)decryptProvider=alliance::runtime::MakeXexAesCbcProvider(imageKey);
  std::wstring report=L"AllianceX360 guest launch diagnostic\n\nFile: "+path.filename().wstring()+L"\n";
- if(keyStatus==alliance::crypto::XexImageKeyParseStatus::Ready)report+=L"XEX image key: external key supplied (value hidden)\n";
+ if(usedDevkitUnwrap)report+=L"XEX image key: XEX2 Devkit ImageKey unwrapped from security info\n";
+ else if(keyStatus==alliance::crypto::XexImageKeyParseStatus::Ready)report+=L"XEX image key: external key supplied (value hidden)\n";
  else if(keyStatus==alliance::crypto::XexImageKeyParseStatus::InvalidFormat)report+=L"XEX image key: configured value is invalid; expected exactly 32 hexadecimal characters\n";
  else report+=L"XEX image key: not configured; encrypted titles will fail closed\n";
  auto result=session.boot.boot(path,session.memory,session.scheduler,session.exports,
@@ -1669,10 +1681,7 @@ static void Launch(){
   switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (unspecified extractor error)";case S::UnsupportedEncryption:return L"XEX encryption could not be processed (missing key/provider or unsupported layout)";case S::UnsupportedCompression:return L"XEX Normal/LZX compression is unsupported";case S::MalformedCompression:return L"XEX Basic compression block table is malformed";case S::ExtractionIoError:return L"File I/O failed while extracting XEX";case S::ImageTooLarge:return L"XEX image exceeds the 256 MiB safety limit";case S::InvalidExtractedPe:return L"Extracted payload does not contain a valid PE image";case S::MappingFailed:return L"PE image mapping failed";case S::MappingInvalidImage:return L"Mapped PE layout is invalid";case S::MappingUnsupportedMachine:return L"PE machine is not supported (expected Xbox PPC)";case S::MappingRelocationInvalid:return L"PE relocation directory or relocation type is unsupported/malformed";case S::MappingBoundsError:return L"PE section/relocation exceeds validated image bounds";case S::MappingMemoryError:return L"Guest address-space allocation/write failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
  };
  report+=L"Boot pipeline: "+std::wstring(statusName(result.status))+L"\n";
- // Surface the exact container flags instead of collapsing every encrypted XEX
- // into the same generic message. This is diagnostic only; no key guessing.
- alliance::runtime::XexLoader diagnosticLoader;
- const auto container=diagnosticLoader.inspect(path);
+ // Surface the exact container flags and key-source diagnostics.
  if(container.metadata.hasFileFormatInfo){
   wchar_t formatLine[192]{};
   wsprintfW(formatLine,L"XEX format: encryption=%u, compression=%u, imageSize=%u, loadAddress=0x%08X\\n",
