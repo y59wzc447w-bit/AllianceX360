@@ -272,6 +272,22 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
       };
       uint32_t result = 0;
       bool writesResult = true;
+      if (xo == 0u || xo == 32u) { // cmpw / cmplw
+        if (insn & (1u << 21)) return StepStatus::InvalidOpcode; // L reserved in PPC32
+        const uint32_t bf = (insn >> 23) & 7u;
+        const uint32_t lhsU = s.gpr[ra], rhsU = s.gpr[rb];
+        const bool less = xo == 0u
+            ? static_cast<int32_t>(lhsU) < static_cast<int32_t>(rhsU)
+            : lhsU < rhsU;
+        const bool greater = xo == 0u
+            ? static_cast<int32_t>(lhsU) > static_cast<int32_t>(rhsU)
+            : lhsU > rhsU;
+        uint32_t nibble = less ? 8u : (greater ? 4u : 2u);
+        if (s.xer & 0x80000000u) nibble |= 1u;
+        const uint32_t shift = (7u - bf) * 4u;
+        s.cr = (s.cr & ~(0xfu << shift)) | (nibble << shift);
+        break;
+      }
       if (xo == 444) { // or rA,rS,rB (fields differ from D-form)
         const uint32_t rs = rt;
         const uint32_t rA = ra;
