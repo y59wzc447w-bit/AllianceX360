@@ -160,7 +160,7 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
       break;
     }
     case 27: { // xoris rA,rS,UIMM
-      const rs = rt;
+      const uint32_t rs = rt;
       s.gpr[ra] = s.gpr[rs] ^ ((insn & 0xffffu) << 16);
       break;
     }
