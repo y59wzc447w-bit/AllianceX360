@@ -334,5 +334,18 @@ int main() {
          restoredRecent.r2() == 13);
   assert(!restoredRecent.set(0, 1, 1));
 
+  // Intel E8 transform: in-range absolute call target becomes relative;
+  // out-of-range operands and non-opcode bytes remain untouched.
+  std::vector<uint8_t> e8Image(32, 0x90);
+  e8Image[4] = 0xE8;
+  e8Image[5] = 12; e8Image[6] = 0; e8Image[7] = 0; e8Image[8] = 0;
+  e8Image[14] = 0xE8;
+  e8Image[15] = 0x7f; e8Image[16] = 0; e8Image[17] = 0; e8Image[18] = 0;
+  assert(alliance::runtime::ApplyLzxIntelE8Transform(e8Image, 32));
+  assert(e8Image[5] == 8 && e8Image[6] == 0 && e8Image[7] == 0 &&
+         e8Image[8] == 0);
+  assert(e8Image[15] == 0x7f); // 127 is outside declared image size
+  assert(!alliance::runtime::ApplyLzxIntelE8Transform(e8Image, 33));
+
   return 0;
 }
