@@ -48,5 +48,13 @@ int main() {
   s.pc=0x1000; s.gpr[5]=1; s.xer=0; s.cr=0;
   mem[0x1000]=(11u<<26)|(2u<<23)|(5u<<16)|1u;
   assert(Step(s,read,write)==StepStatus::Ok && ((s.cr>>20)&0xfu)==2u);
+  // cmplwi compares unsigned values and updates only its selected CR field.
+  s.pc=0x1000; s.gpr[6]=0xffffffffu; s.xer=0; s.cr=0x12345678u;
+  mem[0x1000]=(10u<<26)|(1u<<23)|(6u<<16)|0xffffu; // cmplwi cr1,r6,65535
+  assert(Step(s,read,write)==StepStatus::Ok);
+  assert(((s.cr>>24)&0xfu)==4u && (s.cr&0x00ffffffu)==0x00345678u);
+  s.pc=0x1000; s.gpr[6]=65535u; s.cr=0;
+  mem[0x1000]=(10u<<26)|(1u<<23)|(6u<<16)|0xffffu;
+  assert(Step(s,read,write)==StepStatus::Ok && ((s.cr>>24)&0xfu)==2u);
   return 0;
 }
