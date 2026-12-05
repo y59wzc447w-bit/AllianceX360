@@ -20,6 +20,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstring>
+#include <cstdio>
 #include <unordered_map>
 #include <functional>
 #include <memory>
@@ -1974,26 +1975,26 @@ static LONG WINAPI AllianceUnhandledExceptionFilter(EXCEPTION_POINTERS* info){
   const int n=std::snprintf(line+used,sizeof(line)-used,format,args...);
   if(n>0)used=std::min(sizeof(line)-1,used+static_cast<size_t>(n));
  };
- append("AllianceX360 fatal exception: code=0x%08lX address=0x%016llX\\r\\n",
+ append("AllianceX360 fatal exception: code=0x%08lX address=0x%016llX\r\n",
         static_cast<unsigned long>(code),static_cast<unsigned long long>(address));
  if(info&&info->ExceptionRecord&&info->ExceptionRecord->NumberParameters>=2){
-  append("Exception operation=%llu target=0x%016llX\\r\\n",
+  append("Exception operation=%llu target=0x%016llX\r\n",
          static_cast<unsigned long long>(info->ExceptionRecord->ExceptionInformation[0]),
          static_cast<unsigned long long>(info->ExceptionRecord->ExceptionInformation[1]));
  }
  if(info&&info->ContextRecord){
   const CONTEXT& c=*info->ContextRecord;
 #if defined(_M_X64) || defined(__x86_64__)
-  append("RIP=0x%016llX RSP=0x%016llX RBP=0x%016llX\\r\\n",
+  append("RIP=0x%016llX RSP=0x%016llX RBP=0x%016llX\r\n",
     static_cast<unsigned long long>(c.Rip),static_cast<unsigned long long>(c.Rsp),static_cast<unsigned long long>(c.Rbp));
-  append("RAX=0x%016llX RBX=0x%016llX RCX=0x%016llX RDX=0x%016llX\\r\\n",
+  append("RAX=0x%016llX RBX=0x%016llX RCX=0x%016llX RDX=0x%016llX\r\n",
     static_cast<unsigned long long>(c.Rax),static_cast<unsigned long long>(c.Rbx),
     static_cast<unsigned long long>(c.Rcx),static_cast<unsigned long long>(c.Rdx));
-  append("RSI=0x%016llX RDI=0x%016llX R8=0x%016llX R9=0x%016llX\\r\\n",
+  append("RSI=0x%016llX RDI=0x%016llX R8=0x%016llX R9=0x%016llX\r\n",
     static_cast<unsigned long long>(c.Rsi),static_cast<unsigned long long>(c.Rdi),
     static_cast<unsigned long long>(c.R8),static_cast<unsigned long long>(c.R9));
 #else
-  append("EIP=0x%08lX ESP=0x%08lX EBP=0x%08lX\\r\\n",
+  append("EIP=0x%08lX ESP=0x%08lX EBP=0x%08lX\r\n",
     static_cast<unsigned long>(c.Eip),static_cast<unsigned long>(c.Esp),static_cast<unsigned long>(c.Ebp));
 #endif
  }
