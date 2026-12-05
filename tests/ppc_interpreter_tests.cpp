@@ -72,5 +72,15 @@ int main() {
   s.pc=0x1000; s.gpr[9]=0x80010000u; s.xer=0; s.cr=0;
   mem[0x1000]=(29u<<26)|(9u<<21)|(10u<<16)|0x8000u; // andis. r10,r9,0x8000
   assert(Step(s,read,write)==StepStatus::Ok && s.gpr[10]==0x80000000u && ((s.cr>>28)&0xfu)==8u);
+  // subfic computes SIMM-rA and sets CA iff no unsigned borrow occurs.
+  s.pc=0x1000; s.gpr[11]=3; s.xer=1u<<29; s.cr=0;
+  mem[0x1000]=(8u<<26)|(12u<<21)|(11u<<16)|10u; // subfic r12,r11,10
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[12]==7u && (s.xer&(1u<<29)));
+  s.pc=0x1000; s.gpr[11]=11; s.xer=1u<<29;
+  mem[0x1000]=(8u<<26)|(12u<<21)|(11u<<16)|10u;
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[12]==0xffffffffu && !(s.xer&(1u<<29)));
+  s.pc=0x1000; s.gpr[11]=0xffffffffu; s.xer=0;
+  mem[0x1000]=(8u<<26)|(12u<<21)|(11u<<16)|0xffffu; // -1 - 0xffffffff = 0
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[12]==0u && (s.xer&(1u<<29)));
   return 0;
 }
