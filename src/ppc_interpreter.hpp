@@ -220,6 +220,20 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
         result = rhs - lhs;
         s.gpr[rt] = result;
         s.xer = (s.xer & ~(1u << 29)) | ((rhs >= lhs) ? (1u << 29) : 0u);
+      } else if (xo == 138) { // adde: rA+rB+CA, update carry-out
+        const uint64_t carryIn = (s.xer >> 29) & 1u;
+        const uint64_t sum = uint64_t(s.gpr[ra]) + s.gpr[rb] + carryIn;
+        result = static_cast<uint32_t>(sum);
+        s.gpr[rt] = result;
+        s.xer = (s.xer & ~(1u << 29)) | ((sum >> 32) ? (1u << 29) : 0u);
+      } else if (xo == 136) { // subfe: rB-rA-(1-CA), CA=no borrow
+        const uint32_t ca = (s.xer >> 29) & 1u;
+        const uint64_t minuend = uint64_t(s.gpr[rb]);
+        const uint64_t subtrahend = uint64_t(s.gpr[ra]) + (ca ? 0u : 1u);
+        result = static_cast<uint32_t>(minuend - subtrahend);
+        s.gpr[rt] = result;
+        s.xer = (s.xer & ~(1u << 29)) |
+                ((minuend >= subtrahend) ? (1u << 29) : 0u);
       } else if (xo == 40) { // subf rD,rA,rB: rB-rA
         result = s.gpr[rb] - s.gpr[ra];
         s.gpr[rt] = result;
