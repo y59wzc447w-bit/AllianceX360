@@ -86,6 +86,15 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
       }
       break;
     }
+    case 8: { // subfic rD,rA,SIMM: SIMM - rA, CA = no borrow
+      const uint32_t rhs = static_cast<uint32_t>(imm);
+      const uint32_t lhs = s.gpr[ra];
+      const uint32_t result = rhs - lhs;
+      s.gpr[rt] = result;
+      // PPC CA is set when the unsigned subtraction does not borrow.
+      s.xer = (s.xer & ~(1u << 29)) | ((rhs >= lhs) ? (1u << 29) : 0u);
+      break;
+    }
     case 14: // addi
       s.gpr[rt] = base() + static_cast<uint32_t>(imm);
       break;
