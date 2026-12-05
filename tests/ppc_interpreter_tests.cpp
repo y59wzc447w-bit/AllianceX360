@@ -162,5 +162,24 @@ int main() {
   assert(Step(s,read,write)==StepStatus::Ok && s.gpr[10]==0u && (s.xer&(1u<<29)));
   s.pc=0x1000; s.gpr[9]=0u; s.xer=0;
   assert(Step(s,read,write)==StepStatus::Ok && s.gpr[10]==0xffffffffu && !(s.xer&(1u<<29)));
+  // X-form multiply/divide arithmetic tests.
+  s.pc=0x1000; s.gpr[11]=0xfffffffeu; s.gpr[12]=3u; s.cr=0x12345678u; s.xer=0x20000000u;
+  mem[0x1000]=(31u<<26)|(10u<<21)|(11u<<16)|(12u<<11)|(235u<<1); // mullw
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[10]==0xfffffffau);
+  assert(s.cr==0x12345678u && s.xer==0x20000000u);
+  s.pc=0x1000; s.gpr[11]=0xfffffff9u; s.gpr[12]=2u;
+  mem[0x1000]=(31u<<26)|(10u<<21)|(11u<<16)|(12u<<11)|(491u<<1); // divw -7/2
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[10]==0xfffffffdu);
+  s.pc=0x1000; s.gpr[11]=0xffffffffu; s.gpr[12]=2u;
+  mem[0x1000]=(31u<<26)|(10u<<21)|(11u<<16)|(12u<<11)|(459u<<1); // divwu
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[10]==0x7fffffffu);
+  s.pc=0x1000; s.gpr[10]=0xfeedfaceu; s.gpr[12]=0u;
+  mem[0x1000]=(31u<<26)|(10u<<21)|(11u<<16)|(12u<<11)|(491u<<1);
+  assert(Step(s,read,write)==StepStatus::UnsupportedInstruction);
+  assert(s.gpr[10]==0xfeedfaceu && s.pc==0x1000);
+  s.gpr[11]=0x80000000u; s.gpr[12]=0xffffffffu;
+  mem[0x1000]=(31u<<26)|(10u<<21)|(11u<<16)|(12u<<11)|(491u<<1);
+  assert(Step(s,read,write)==StepStatus::UnsupportedInstruction);
+  assert(s.gpr[10]==0xfeedfaceu && s.pc==0x1000);
   return 0;
 }
