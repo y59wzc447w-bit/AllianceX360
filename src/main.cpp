@@ -712,7 +712,7 @@ struct XexMetadata{
 };
 enum class XexLoadStatus:uint8_t{Ok,IoError,TooSmall,BadMagic,HeaderBounds,SecurityBounds,OptionalHeaderBounds,MissingEntryPoint,UnsupportedEncryption,UnsupportedCompression,UnsupportedLayout};
 struct XexLoadResult{XexLoadStatus status=XexLoadStatus::IoError;XexMetadata metadata{};};
-enum class XexExtractStatus:uint8_t{Success,InvalidXex,UnsupportedEncryption,UnsupportedCompression,MalformedBlocks,ImageTooLarge,IoError,InvalidPe};
+enum class XexExtractStatus:uint8_t{Success,InvalidXex,UnsupportedEncryption,UnsupportedCompression,MalformedBlocks,MalformedNormalBlocks,ImageTooLarge,IoError,InvalidPe};
 struct XexExtractResult{XexExtractStatus status=XexExtractStatus::InvalidXex;std::vector<uint8_t> image;};
 class XexLoader{
  static constexpr uint32_t MaxImageSize=256u*1024u*1024u;
@@ -862,7 +862,7 @@ public:
   if(m.compressionType==2){
    if(!m.hasNormalCompressionInfo||m.normalWindowSize<0x8000||
       m.normalWindowSize>0x200000||m.fileSize<m.fileDataOffset)
-    return{XexExtractStatus::MalformedBlocks,{}};
+    return{XexExtractStatus::MalformedNormalBlocks,{}};
    const uint64_t payloadSize=m.fileSize-m.fileDataOffset;
    if(payloadSize>MaxImageSize||payloadSize>SIZE_MAX)
     return{XexExtractStatus::ImageTooLarge,{}};
@@ -870,12 +870,12 @@ public:
    try{payload.resize(static_cast<size_t>(payloadSize));}
    catch(...){return{XexExtractStatus::ImageTooLarge,{}};}
    if(!readAt(f,m.fileDataOffset,payload.data(),payload.size(),m.fileSize))
-    return{XexExtractStatus::MalformedBlocks,{}};
+    return{XexExtractStatus::MalformedNormalBlocks,{}};
    uint32_t windowBits=0;for(uint32_t w=m.normalWindowSize;w>1;w>>=1)++windowBits;
    std::vector<uint8_t> lzxImage;
    if(!LoadXexNormalLzxImage(payload,m.normalFirstBlockSize,
        m.normalFirstBlockHash,windowBits,lzxImage,MaxImageSize))
-    return{XexExtractStatus::MalformedBlocks,{}};
+    return{XexExtractStatus::MalformedNormalBlocks,{}};
    if(!validImage(m,lzxImage))
     return{XexExtractStatus::InvalidPe,{}};
    return{XexExtractStatus::Success,std::move(lzxImage)};
@@ -991,7 +991,7 @@ public:
   }
   extracted.image.clear();
   if(pipeline==XexPipelineStatus::ExtractionFailure)
-   extracted.status=m.compressionType==2?XexExtractStatus::MalformedBlocks:
+   extracted.status=m.compressionType==2?XexExtractStatus::MalformedNormalBlocks:
                                          XexExtractStatus::InvalidPe;
   else extracted.status=XexExtractStatus::UnsupportedEncryption;
   return extracted;
@@ -1390,6 +1390,7 @@ public:
     case XexExtractStatus::UnsupportedEncryption:return{BootStatus::UnsupportedEncryption};
     case XexExtractStatus::UnsupportedCompression:return{BootStatus::UnsupportedCompression};
     case XexExtractStatus::MalformedBlocks:return{BootStatus::MalformedCompression};
+    case XexExtractStatus::MalformedNormalBlocks:return{BootStatus::MalformedCompression};
     case XexExtractStatus::ImageTooLarge:return{BootStatus::ImageTooLarge};
     case XexExtractStatus::IoError:return{BootStatus::ExtractionIoError};
     case XexExtractStatus::InvalidPe:return{BootStatus::InvalidExtractedPe};
@@ -1550,7 +1551,8 @@ static void AppendXexMetadataReport(const std::filesystem::path&path,std::wstrin
   case alliance::runtime::XexExtractStatus::Success:capability=L"PE image extracted and MZ/PE signatures validated";break;
   case alliance::runtime::XexExtractStatus::UnsupportedEncryption:capability=L"blocked: encryption is not supported";break;
   case alliance::runtime::XexExtractStatus::UnsupportedCompression:capability=L"blocked: compression mode is not supported";break;
-  case alliance::runtime::XexExtractStatus::MalformedBlocks:capability=L"blocked: malformed compression block table";break;
+  case alliance::runtime::XexExtractStatus::MalformedBlocks:capability=L"blocked: malformed Basic compression block table";break;
+  case alliance::runtime::XexExtractStatus::MalformedNormalBlocks:capability=L"blocked: Normal/LZX block chain or decompression failed (check image key and decrypted stream)";break;
   case alliance::runtime::XexExtractStatus::ImageTooLarge:capability=L"blocked: image exceeds safety limit";break;
   case alliance::runtime::XexExtractStatus::InvalidPe:capability=L"blocked: extracted image is not a valid PE";break;
   case alliance::runtime::XexExtractStatus::IoError:capability=L"blocked: file I/O error";break;
@@ -1566,6 +1568,7 @@ static void ExportXexPe(const std::filesystem::path& source){
   else if(result.status==alliance::runtime::XexExtractStatus::UnsupportedCompression)message=L"This XEX uses Normal/LZX or another unsupported compression mode.";
   else if(result.status==alliance::runtime::XexExtractStatus::InvalidPe)message=L"Extracted data did not pass PE signature validation.";
   else if(result.status==alliance::runtime::XexExtractStatus::MalformedBlocks)message=L"XEX Basic compression block table is malformed or truncated.";
+  else if(result.status==alliance::runtime::XexExtractStatus::MalformedNormalBlocks)message=L"XEX Normal/LZX block chain or decompression failed. The decrypted stream or image key may be incorrect.";
   else if(result.status==alliance::runtime::XexExtractStatus::ImageTooLarge)message=L"XEX image exceeds the 256 MiB safety limit.";
   MessageBoxW(GetActiveWindow(),message,L"XEX extraction unavailable",MB_ICONWARNING);return;
  }
