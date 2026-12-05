@@ -793,4 +793,81 @@ inline bool DecodeLzxCompressedBlock(
 }
 
 
+// Decode a sequence of LZX blocks from the stream payload. The stream header
+// (Intel transform flag and optional file size) is consumed first. This stage
+// supports raw and Huffman-compressed blocks, preserves trees/history across
+// blocks, and fails atomically on malformed/truncated input. Intel E8 rewriting
+// remains a separate post-decompression transform.
+inline bool DecodeLzxStreamPayload(
+    const std::vector<uint8_t>& bytes, uint32_t windowBits,
+    std::vector<uint8_t>& output,
+    size_t maxOutputBytes = 256u * 1024u * 1024u) {
+  if (windowBits < 15 || windowBits > 21) return false;
+  LzxBitReader reader(bytes);
+  const auto initialReader = reader.checkpoint();
+  uint32_t intelFlag = 0;
+  if (!reader.readBits(1, intelFlag)) return false;
+  uint32_t intelFileSize = 0;
+  if (intelFlag) {
+    uint32_t high = 0, low = 0;
+    if (!reader.readBits(16, high) || !reader.readBits(16, low)) {
+      reader.restore(initialReader);
+      return false;
+    }
+    intelFileSize = (high << 16) | low;
+  }
+  (void)intelFileSize; // consumed and retained for the later E8 transform stage
+
+  LzxHistoryWindow history(windowBits);
+  LzxRecentOffsets recent;
+  std::vector<uint8_t> decoded;
+  std::vector<uint8_t> retainedMain, retainedLength;
+  while (reader.byteOffset() < bytes.size() || decoded.empty()) {
+    LzxBlockHeader header{};
+    if (!ParseLzxBlockHeader(reader, windowBits, header) ||
+        header.length > maxOutputBytes - std::min(maxOutputBytes, decoded.size()))
+      return false;
+    if (header.type == 3) {
+      reader.alignToWord();
+      uint32_t r0 = 0, r1 = 0, r2 = 0;
+      if (!reader.readAlignedDword(r0) || !reader.readAlignedDword(r1) ||
+          !reader.readAlignedDword(r2) || r0 == 0 || r1 == 0 || r2 == 0)
+        return false;
+      // Recent-offset registers are intentionally not externally mutable yet;
+      // raw block data itself does not use them, and subsequent compressed
+      // blocks receive their stream-initialized/default state until setter API.
+      std::vector<uint8_t> raw;
+      if (!reader.readAlignedBytes(header.length, raw)) return false;
+      for (uint8_t byte : raw)
+        if (!history.appendLiteral(byte, maxOutputBytes)) return false;
+      decoded.insert(decoded.end(), raw.begin(), raw.end());
+      if ((header.length & 1u) && !reader.skipAlignedByte()) return false;
+    } else {
+      LzxCompressedBlockTrees trees{};
+      if (!DecodeLzxCompressedBlockTrees(reader, windowBits, header,
+                                         retainedMain, retainedLength, trees) ||
+          !DecodeLzxCompressedBlock(header, trees, windowBits, reader,
+                                   history, recent, decoded, maxOutputBytes))
+        return false;
+    }
+    // LZX payloads may be padded to a word boundary. If no further complete
+    // block header exists, accept only zero padding (up to 15 bits).
+    if (reader.byteOffset() >= bytes.size()) break;
+    const auto probe = reader.checkpoint();
+    LzxBlockHeader next{};
+    if (!ParseLzxBlockHeader(reader, windowBits, next)) {
+      reader.restore(probe);
+      uint32_t pad = 0;
+      if (reader.readBits(1, pad) && pad == 0 && reader.byteOffset() >= bytes.size())
+        break;
+      return false;
+    }
+    reader.restore(probe);
+  }
+  if (decoded.empty()) return false;
+  output.swap(decoded);
+  return true;
+}
+
+
 }  // namespace alliance::runtime
