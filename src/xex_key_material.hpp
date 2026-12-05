@@ -62,6 +62,13 @@ public:
     return true;
   }
 
+  bool assign(const std::array<uint8_t, 16>& bytes) noexcept {
+    wipe();
+    bytes_ = bytes;
+    valid_ = true;
+    return true;
+  }
+
   bool valid() const noexcept { return valid_; }
   const std::array<uint8_t, 16>* get() const noexcept {
     return valid_ ? &bytes_ : nullptr;
