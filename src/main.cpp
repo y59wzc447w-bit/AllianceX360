@@ -1128,7 +1128,7 @@ public:
 enum class ImportResolveStatus:uint8_t{Success,NoImportTable,AddressNotMapped,MalformedRecord,LimitExceeded};
 struct XexResolvedImport {uint16_t ordinal=0;uint32_t valueAddress=0,thunkAddress=0;bool isFunction=false;};
 struct XexResolvedLibrary {std::string name;std::vector<XexResolvedImport> imports;};
-struct ImportResolveResult {ImportResolveStatus status=ImportResolveStatus::NoImportTable;std::vector<XexResolvedLibrary> libraries;};
+struct ImportResolveResult {ImportResolveStatus status=ImportResolveStatus::NoImportTable;std::vector<XexResolvedLibrary> libraries;uint32_t failureAddress=0,failureValue=0,libraryIndex=0,entryIndex=0;};
 class XexImportResolver {
  static uint32_t be32(const uint8_t*p){return(uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
 public:
@@ -1138,20 +1138,22 @@ public:
   ImportResolveResult result;result.status=ImportResolveStatus::Success;
   try{
    result.libraries.reserve(parsed.libraries.size());
-   for(const auto&lib:parsed.libraries){
+   for(size_t libraryIndex=0;libraryIndex<parsed.libraries.size();++libraryIndex){
+    const auto&lib=parsed.libraries[libraryIndex];
     XexResolvedLibrary resolved;resolved.name=lib.name;
-    for(const auto&entry:lib.imports){
-     uint8_t raw[4];if(!memory.read(entry.recordAddress,raw,4))return{ImportResolveStatus::AddressNotMapped,{}};
+    for(size_t entryIndex=0;entryIndex<lib.imports.size();++entryIndex){
+     const auto&entry=lib.imports[entryIndex];
+     uint8_t raw[4];if(!memory.read(entry.recordAddress,raw,4)){ImportResolveResult failure;failure.status=ImportResolveStatus::AddressNotMapped;failure.failureAddress=entry.recordAddress;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
      uint32_t value=be32(raw);uint8_t type=uint8_t(value>>24);uint16_t ordinal=uint16_t(value&0xffffu);
      if(type==0){
-      if(resolved.imports.size()>=65536)return{ImportResolveStatus::LimitExceeded,{}};
+      if(resolved.imports.size()>=65536){ImportResolveResult failure;failure.status=ImportResolveStatus::LimitExceeded;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
       resolved.imports.push_back({ordinal,entry.recordAddress,0,false});
      }else if(type==1){
-      if(resolved.imports.empty())return{ImportResolveStatus::MalformedRecord,{}};
+      if(resolved.imports.empty()){ImportResolveResult failure;failure.status=ImportResolveStatus::MalformedRecord;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
       auto&prior=resolved.imports.back();
-      if(prior.ordinal!=ordinal||prior.thunkAddress)return{ImportResolveStatus::MalformedRecord,{}};
+      if(prior.ordinal!=ordinal||prior.thunkAddress){ImportResolveResult failure;failure.status=ImportResolveStatus::MalformedRecord;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
       prior.thunkAddress=entry.recordAddress;prior.isFunction=true;
-     }else return{ImportResolveStatus::MalformedRecord,{}};
+     }else {ImportResolveResult failure;failure.status=ImportResolveStatus::MalformedRecord;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
     }
     result.libraries.push_back(std::move(resolved));
    }
@@ -1328,6 +1330,7 @@ enum class BootStatus:uint8_t{
 struct BootResult{
  BootStatus status=BootStatus::InvalidXex;
  uint32_t threadId=0,entryPoint=0,linkedThunks=0,imageBase=0,imageSize=0,stackBase=0;
+ uint32_t importFailureAddress=0,importFailureValue=0,importFailureLibrary=0,importFailureEntry=0;
 };
 class XexBootManager{
  XexLoader loader_;
@@ -1348,7 +1351,7 @@ public:
   if(parsed.status!=ImportParseStatus::NoImportTable){
    if(parsed.status!=ImportParseStatus::Success)return{BootStatus::ImportTableInvalid,0,entry};
    XexImportResolver resolver;auto resolved=resolver.resolve(parsed,memory);
-   if(resolved.status!=ImportResolveStatus::Success)return{BootStatus::ImportRecordsInvalid,0,entry};
+   if(resolved.status!=ImportResolveStatus::Success){BootResult failure{BootStatus::ImportRecordsInvalid,0,entry};failure.importFailureAddress=resolved.failureAddress;failure.importFailureValue=resolved.failureValue;failure.importFailureLibrary=resolved.libraryIndex;failure.importFailureEntry=resolved.entryIndex;return failure;}
    const size_t previousThunkCount=linker.thunkCount();
    auto linkStatus=linker.link(resolved,exports,memory);
    if(linkStatus!=ImportLinkStatus::Linked&&linkStatus!=ImportLinkStatus::NoFunctionThunks)
@@ -1731,6 +1734,7 @@ static void Launch(){
   switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (unspecified extractor error)";case S::UnsupportedEncryption:return L"XEX encryption could not be processed (missing key/provider or unsupported layout)";case S::UnsupportedCompression:return L"XEX Normal/LZX compression is unsupported";case S::MalformedCompression:return L"XEX Basic compression block table is malformed";case S::MalformedNormalCompression:return L"XEX Normal/LZX block chain validation or decompression failed (possible incorrect image key or decrypted stream)";case S::ExtractionIoError:return L"File I/O failed while extracting XEX";case S::ImageTooLarge:return L"XEX image exceeds the 256 MiB safety limit";case S::InvalidExtractedPe:return L"Extracted payload does not contain a valid PE image";case S::MappingFailed:return L"PE image mapping failed";case S::MappingInvalidImage:return L"Mapped PE layout is invalid";case S::MappingUnsupportedMachine:return L"PE machine is not supported (expected Xbox PPC)";case S::MappingRelocationInvalid:return L"PE relocation directory or relocation type is unsupported/malformed";case S::MappingBoundsError:return L"PE section/relocation exceeds validated image bounds";case S::MappingMemoryError:return L"Guest address-space allocation/write failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
  };
  report+=L"Boot pipeline: "+std::wstring(statusName(result.status))+L"\n";
+ if(result.status==alliance::runtime::BootStatus::ImportRecordsInvalid){wchar_t detail[192]{};std::swprintf(detail,std::size(detail),L"Import resolver: library=%u, record=%u, guestAddress=0x%08X, raw=0x%08X\n",result.importFailureLibrary,result.importFailureEntry,result.importFailureAddress,result.importFailureValue);report+=detail;report+=L"The resolver stopped at the first unreadable or malformed import descriptor; no guest code was executed.\n";}
  // Surface the exact container flags and key-source diagnostics.
  if(container.metadata.hasFileFormatInfo){
   wchar_t formatLine[192]{};
