@@ -103,6 +103,17 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
       s.cr = (s.cr & ~(0xfu << shift)) | (nibble << shift);
       break;
     }
+    case 28: // andi. (RS & UIMM -> RA, record CR0)
+    case 29: { // andis. (RS & UIMM<<16 -> RA, record CR0)
+      const uint32_t rs = rt;
+      const uint32_t mask = (insn & 0xffffu) << (opcode == 29 ? 16u : 0u);
+      s.gpr[ra] = s.gpr[rs] & mask;
+      const int32_t result = static_cast<int32_t>(s.gpr[ra]);
+      uint32_t nibble = result < 0 ? 8u : (result > 0 ? 4u : 2u);
+      if (s.xer & 0x80000000u) nibble |= 1u;
+      s.cr = (s.cr & 0x0fffffffu) | (nibble << 28);
+      break;
+    }
     case 24: // ori
       s.gpr[ra] = s.gpr[rt] | (insn & 0xffffu);
       break;
