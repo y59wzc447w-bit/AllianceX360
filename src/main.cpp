@@ -1657,9 +1657,11 @@ static void Launch(){
      : (keyLength!=0?alliance::crypto::XexImageKeyParseStatus::InvalidFormat
                     :alliance::crypto::XexImageKeyParseStatus::NotConfigured);
  SecureZeroMemory(imageKeyHex,sizeof(imageKeyHex));
+ bool attemptedDevkitUnwrap=false;
  bool usedDevkitUnwrap=false;
  if(keyStatus==alliance::crypto::XexImageKeyParseStatus::NotConfigured &&
     container.metadata.hasEncryptedImageKey && container.metadata.encryptionType==1) {
+  attemptedDevkitUnwrap=true;
   usedDevkitUnwrap=alliance::runtime::UnwrapXex2DevkitImageKey(
       container.metadata.encryptedImageKey,imageKey);
   if(usedDevkitUnwrap)keyStatus=alliance::crypto::XexImageKeyParseStatus::Ready;
@@ -1671,7 +1673,8 @@ static void Launch(){
  if(usedDevkitUnwrap)report+=L"XEX image key: XEX2 Devkit ImageKey unwrapped from security info\n";
  else if(keyStatus==alliance::crypto::XexImageKeyParseStatus::Ready)report+=L"XEX image key: external key supplied (value hidden)\n";
  else if(keyStatus==alliance::crypto::XexImageKeyParseStatus::InvalidFormat)report+=L"XEX image key: configured value is invalid; expected exactly 32 hexadecimal characters\n";
- else report+=L"XEX image key: not configured; encrypted titles will fail closed\n";
+ else if(attemptedDevkitUnwrap)report+=L"XEX2 Devkit ImageKey unwrap failed; encrypted payload will fail closed\n";
+ else report+=L"XEX image key: no applicable key material is configured; encrypted titles will fail closed\n";
  auto result=session.boot.boot(path,session.memory,session.scheduler,session.exports,
                                session.linker,16,decryptProvider);
  session.result=result;
