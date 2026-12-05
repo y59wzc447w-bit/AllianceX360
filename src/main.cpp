@@ -1648,13 +1648,15 @@ static void Launch(){
  const DWORD keyLength=GetEnvironmentVariableA("ALLIANCE_XEX_IMAGE_KEY",imageKeyHex,
                                                static_cast<DWORD>(sizeof(imageKeyHex)));
  alliance::crypto::XexImageKey imageKey;
+ const bool keyConfigured=keyLength!=0;
  const bool hasImageKey=keyLength==32&&imageKey.parseHex(std::string_view(imageKeyHex,32));
  SecureZeroMemory(imageKeyHex,sizeof(imageKeyHex));
  alliance::runtime::XexDecryptProvider decryptProvider;
  if(hasImageKey)decryptProvider=alliance::runtime::MakeXexAesCbcProvider(imageKey);
  std::wstring report=L"AllianceX360 guest launch diagnostic\n\nFile: "+path.filename().wstring()+L"\n";
- report+=hasImageKey?L"XEX image key: external key supplied (value hidden)\n":
-                      L"XEX image key: not configured; encrypted titles will fail closed\n";
+ if(hasImageKey)report+=L"XEX image key: external key supplied (value hidden)\n";
+ else if(keyConfigured)report+=L"XEX image key: configured value is invalid; expected exactly 32 hexadecimal characters\n";
+ else report+=L"XEX image key: not configured; encrypted titles will fail closed\n";
  auto result=session.boot.boot(path,session.memory,session.scheduler,session.exports,
                                session.linker,16,decryptProvider);
  session.result=result;
