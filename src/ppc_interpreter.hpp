@@ -60,6 +60,17 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
   auto base = [&]() -> uint32_t { return ra ? s.gpr[ra] : 0u; };
 
   switch (opcode) {
+    case 11: { // cmpwi crfD,rA,SIMM
+      if (insn & (1u << 21)) return StepStatus::InvalidOpcode; // L reserved in PPC32
+      const uint32_t bf = (insn >> 23) & 7u;
+      const int32_t lhs = static_cast<int32_t>(s.gpr[ra]);
+      const int32_t rhs = imm;
+      uint32_t nibble = (lhs < rhs) ? 8u : ((lhs > rhs) ? 4u : 2u);
+      if (s.xer & 0x80000000u) nibble |= 1u; // XER[SO]
+      const uint32_t shift = (7u - bf) * 4u;
+      s.cr = (s.cr & ~(0xfu << shift)) | (nibble << shift);
+      break;
+    }
     case 14: // addi
       s.gpr[rt] = base() + static_cast<uint32_t>(imm);
       break;
