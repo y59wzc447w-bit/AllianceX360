@@ -82,7 +82,27 @@ int main() {
   for(size_t i=0;i<16;++i) assert(chainedOutput[4+i]==nistPlain[i]);
   for(size_t i=0;i<16;++i) assert(chainedOutput[20+i]==nistPlain[16+i]);
 
+  // Malformed Basic block metadata must fail without modifying caller output.
+  std::vector<uint8_t> sentinel{0x11,0x22,0x33};
+  output=sentinel;
+  XexEncryptionMetadata malformed=chained;
+  malformed.encryptedRegionSize=32;
+  malformed.basicBlocks.clear();
+  malformed.basicBlocks.push_back({16,0}); // leaves half the encrypted region uncovered
+  assert(!nistProvider(malformed,basicFile,output));
+  assert(output==sentinel);
+  malformed.basicBlocks.clear();
+  malformed.basicBlocks.push_back({48,0}); // block exceeds the encrypted region
+  assert(!nistProvider(malformed,basicFile,output));
+  assert(output==sentinel);
+  malformed.basicBlocks.clear();
+  malformed.basicBlocks.push_back({15,17}); // AES-CBC data size is not block aligned
+  malformed.basicBlocks.push_back({17,0});
+  assert(!nistProvider(malformed,basicFile,output));
+  assert(output==sentinel);
+
   basic.encryptedRegionSize=15;
   assert(!provider(basic,file,output));
+  assert(output==sentinel);
   return 0;
 }
