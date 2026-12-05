@@ -492,4 +492,45 @@ inline bool DecodeLzxMatchCode(uint32_t mainSymbol, uint32_t positionSlots,
   return true;
 }
 
+
+// Stateful LZX repeated-offset registers. A regular decoded distance is
+// supplied for slots >= 3; slots 0..2 select R0/R1/R2 without extra bits.
+class LzxRecentOffsets {
+ public:
+  uint32_t r0() const { return offsets_[0]; }
+  uint32_t r1() const { return offsets_[1]; }
+  uint32_t r2() const { return offsets_[2]; }
+
+  bool resolve(uint32_t slot, uint32_t regularDistance, uint32_t& distance) {
+    distance = 0;
+    if (slot > 2 && regularDistance == 0) return false;
+    switch (slot) {
+      case 0:
+        distance = offsets_[0];
+        break;
+      case 1:
+        distance = offsets_[1];
+        offsets_[1] = offsets_[0];
+        offsets_[0] = distance;
+        break;
+      case 2:
+        distance = offsets_[2];
+        offsets_[2] = offsets_[1];
+        offsets_[1] = offsets_[0];
+        offsets_[0] = distance;
+        break;
+      default:
+        distance = regularDistance;
+        offsets_[2] = offsets_[1];
+        offsets_[1] = offsets_[0];
+        offsets_[0] = distance;
+        break;
+    }
+    return distance != 0;
+  }
+
+ private:
+  std::array<uint32_t, 3> offsets_{{1, 1, 1}};
+};
+
 }  // namespace alliance::runtime
