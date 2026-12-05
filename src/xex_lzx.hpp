@@ -310,6 +310,47 @@ inline bool DecodeLzxCodeLengths(LzxBitReader& reader,
 }
 
 
+// Sliding LZX history window. Match copies deliberately read one byte at a
+// time so overlapping back-references (distance 1, for example) expand correctly.
+class LzxHistoryWindow {
+ public:
+  explicit LzxHistoryWindow(uint32_t windowBits)
+      : capacity_(windowBits >= 15 && windowBits <= 21
+                      ? (size_t(1) << windowBits)
+                      : 0), ring_(capacity_, 0) {}
+
+  bool valid() const { return capacity_ != 0; }
+  size_t produced() const { return produced_; }
+  size_t capacity() const { return capacity_; }
+
+  bool appendLiteral(uint8_t value, size_t outputLimit) {
+    if (!valid() || produced_ >= outputLimit) return false;
+    ring_[produced_ % capacity_] = value;
+    ++produced_;
+    return true;
+  }
+
+  bool copyMatch(uint32_t distance, size_t length, size_t outputLimit,
+                std::vector<uint8_t>& output) {
+    if (!valid() || distance == 0 || distance > capacity_ ||
+        distance > produced_ || length > outputLimit - std::min(outputLimit, produced_) ||
+        length > output.max_size() - output.size())
+      return false;
+    for (size_t i = 0; i < length; ++i) {
+      const uint8_t value = ring_[(produced_ - distance) % capacity_];
+      ring_[produced_ % capacity_] = value;
+      output.push_back(value);
+      ++produced_;
+    }
+    return true;
+  }
+
+ private:
+  size_t capacity_ = 0;
+  std::vector<uint8_t> ring_;
+  size_t produced_ = 0;
+};
+
 struct LzxBlockHeader {
   uint32_t type = 0;
   uint32_t length = 0;
@@ -330,7 +371,10 @@ inline bool ParseLzxBlockHeader(LzxBitReader& reader, uint32_t windowBits,
     return false;
   }
   const uint32_t length = (high << 8) | low;
-  if (!length) return false;
+  if (!length) {
+    reader.restore(saved);
+    return false;
+  }
   header.type = type;
   header.length = length;
   if (type == 2) {
