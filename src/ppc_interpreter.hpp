@@ -361,6 +361,26 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
         s.xer = (s.xer & ~(1u << 29)) |
                 ((negative && shiftedOutOne) ? (1u << 29) : 0u);
         s.gpr[rA] = result;
+      } else if (xo == 202) { // addze rD,rA: rA + XER[CA]
+        const uint64_t sum = uint64_t(s.gpr[ra]) + ((s.xer >> 29) & 1u);
+        result = static_cast<uint32_t>(sum);
+        s.gpr[rt] = result;
+        s.xer = (s.xer & ~(1u << 29)) | ((sum >> 32) ? (1u << 29) : 0u);
+      } else if (xo == 234) { // addme rD,rA: rA + CA - 1
+        const uint64_t sum = uint64_t(s.gpr[ra]) + 0xffffffffu + ((s.xer >> 29) & 1u);
+        result = static_cast<uint32_t>(sum);
+        s.gpr[rt] = result;
+        s.xer = (s.xer & ~(1u << 29)) | ((sum >> 32) ? (1u << 29) : 0u);
+      } else if (xo == 200) { // subfze rD,rA: 0 - rA - (1-CA)
+        const uint64_t subtrahend = uint64_t(s.gpr[ra]) + (((s.xer >> 29) & 1u) ? 0u : 1u);
+        result = static_cast<uint32_t>(0ull - subtrahend);
+        s.gpr[rt] = result;
+        s.xer = (s.xer & ~(1u << 29)) | ((subtrahend == 0u) ? (1u << 29) : 0u);
+      } else if (xo == 232) { // subfme rD,rA: ~rA + CA
+        const uint64_t sum = uint64_t(~s.gpr[ra]) + ((s.xer >> 29) & 1u);
+        result = static_cast<uint32_t>(sum);
+        s.gpr[rt] = result;
+        s.xer = (s.xer & ~(1u << 29)) | ((sum >> 32) ? (1u << 29) : 0u);
       } else if (xo == 266) { // add rD,rA,rB
         result = s.gpr[ra] + s.gpr[rb];
         s.gpr[rt] = result;
