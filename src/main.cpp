@@ -26,6 +26,7 @@
 #include "xex_crypto.hpp"
 #include "xex_security.hpp"
 #include "xex_loader.hpp"
+#include "xex_image.hpp"
 #if defined(ALLIANCE_HAS_GAMEINPUT)
 #include <v4/GameInput.h>
 using AllianceGameInput = GameInput::v4::IGameInput;
@@ -1264,12 +1265,15 @@ public:
    if(cursor!=relocSize)return{PeMapStatus::RelocationInvalid};
   }
   if(uint64_t(guestBase)+imageSize>0x100000000ull)return{PeMapStatus::BoundsError};
-  if(!memory.reserve(guestBase,imageSize))return{PeMapStatus::MemoryError};
-  if(!memory.write(guestBase,mapped.data(),mapped.size())){
-   memory.release(guestBase);
+  alliance::runtime::XexMappedImage mappedImage{};
+  const auto mapStatus=alliance::runtime::MapValidatedXexImage(
+      guestBase,guestBase+entryRva,mapped,
+      [&](uint32_t base,size_t size){return memory.reserve(base,size);},
+      [&](uint32_t address,const uint8_t*data,size_t size){return memory.write(address,data,size);},
+      [&](uint32_t base){return memory.release(base);},mappedImage);
+  if(mapStatus!=alliance::runtime::XexImageMapStatus::Success)
    return{PeMapStatus::MemoryError};
-  }
-  return{PeMapStatus::Mapped,guestBase,imageSize,guestBase+entryRva};
+  return{PeMapStatus::Mapped,mappedImage.base,mappedImage.size,mappedImage.entryPoint};
  }
 };
 }
