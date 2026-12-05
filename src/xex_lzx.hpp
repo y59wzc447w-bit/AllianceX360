@@ -457,7 +457,7 @@ inline bool DecodeLzxMatchDistance(uint32_t slot, uint32_t windowBits,
   if (slot < 3 || !GetLzxPositionSlot(slot, windowBits, base, extra) ||
       extra > 17 || (extra < 32 && verbatimBits >= (1u << extra)))
     return false;
-  const uint64_t value = uint64_t(base) - 2u + verbatimBits + 1u;
+  const uint64_t value = uint64_t(base) - 2u + verbatimBits;
   if (value > UINT32_MAX) return false;
   distance = static_cast<uint32_t>(value);
   return true;
