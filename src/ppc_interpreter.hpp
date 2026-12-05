@@ -77,6 +77,17 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
     case 15: // addis
       s.gpr[rt] = base() + (static_cast<uint32_t>(imm) << 16);
       break;
+    case 10: { // cmplwi crfD,rA,UIMM
+      if (insn & (1u << 21)) return StepStatus::InvalidOpcode; // L reserved
+      const uint32_t bf = (insn >> 23) & 7u;
+      const uint32_t lhs = s.gpr[ra];
+      const uint32_t rhs = insn & 0xffffu;
+      uint32_t nibble = (lhs < rhs) ? 8u : ((lhs > rhs) ? 4u : 2u);
+      if (s.xer & 0x80000000u) nibble |= 1u;
+      const uint32_t shift = (7u - bf) * 4u;
+      s.cr = (s.cr & ~(0xfu << shift)) | (nibble << shift);
+      break;
+    }
     case 24: // ori
       s.gpr[ra] = s.gpr[rt] | (insn & 0xffffu);
       break;
