@@ -18,6 +18,12 @@ int main() {
   assert(view.moduleFlags==1 && view.peDataOffset==0x30);
   assert(view.securityInfoOffset==0x20 && view.optionalHeaders.size()==2);
   assert(view.optionalHeaders[1].key==0x3ff && view.optionalHeaders[1].value==0x2c);
+  // Optional offsets may legally be absent (zero), but nonzero security
+  // metadata must point to a complete four-byte structure prefix.
+  auto zeroOffsets=b; Put32(zeroOffsets,8,0); Put32(zeroOffsets,0x10,0);
+  assert(alliance::runtime::ParseXex2Header(zeroOffsets,view));
+  auto badSecurity=b; Put32(badSecurity,0x10,0x3e);
+  assert(!alliance::runtime::ParseXex2Header(badSecurity,view));
   auto bad=b; Put32(bad,0x14,0xffffffff); assert(!alliance::runtime::ParseXex2Header(bad,view));
   bad=b; bad[0]='N'; assert(!alliance::runtime::ParseXex2Header(bad,view));
   return 0;
