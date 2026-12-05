@@ -1591,7 +1591,9 @@ static void Launch(){
     container.metadata.imageSize,container.metadata.loadAddress);
   report+=formatLine;
   if(container.metadata.encryptionType!=0)
-   report+=L"Encrypted payload: this build has no supported caller-supplied XEX decryption-key path; raw image bytes are not treated as PE.\\n";
+   report+=L"Encrypted payload: retail/devkit XEX encryption is not handled by this loader yet.\\n";
+   report+=L"Required work: accept explicitly supplied, authorized image-key material; validate key length; implement the documented XEX image-key/page decryption and integrity checks before PE parsing.\\n";
+   report+=L"Safety: no key guessing, console-key derivation, or treating encrypted bytes as a PE image is attempted.\\n";
  }
  if(result.status==alliance::runtime::BootStatus::Started){
   wchar_t line[160]{};
