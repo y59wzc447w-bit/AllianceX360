@@ -291,9 +291,10 @@ inline bool DecodeLzxCodeLengths(LzxBitReader& reader,
                 lengths.begin() + static_cast<std::ptrdiff_t>(pos + run), 0);
       pos += run;
     } else if (sym == 19) {
-      uint32_t delta = 0, extra = 0;
-      if (!pretree.decode(reader, delta) || delta > 16 ||
-          !reader.readBits(1, extra)) return false;
+      // The repeat count bit precedes the repeated delta symbol in LZX.
+      uint32_t extra = 0, delta = 0;
+      if (!reader.readBits(1, extra) || !pretree.decode(reader, delta) ||
+          delta > 16) return false;
       const size_t run = 4u + extra;
       if (run > last - pos) return false;
       const uint8_t decoded =
@@ -415,6 +416,35 @@ inline bool BuildLzxMainAndLengthTrees(
     return false;
   mainLengths.swap(main);
   lengthLengths.swap(lengths);
+  return true;
+}
+
+struct LzxMatchCode {
+  uint32_t offsetSlot = 0;
+  uint32_t primaryLength = 0;
+};
+
+// Main-tree match symbols encode (offset slot << 3) | primary length.
+// The 3-bit length value 7 is extended by a secondary-tree footer.
+// This helper only decodes the symbol fields; offset reconstruction and
+// R0/R1/R2 state updates are intentionally caller-owned.
+inline bool DecodeLzxMatchCode(uint32_t mainSymbol, uint32_t positionSlots,
+                              LzxHuffmanTable const& lengthTree,
+                              LzxBitReader& reader, LzxMatchCode& match) {
+  match = {};
+  if (mainSymbol < 256 || positionSlots == 0) return false;
+  const uint32_t packed = mainSymbol - 256;
+  const uint32_t slot = packed >> 3;
+  const uint32_t primary = packed & 7u;
+  if (slot >= positionSlots) return false;
+  uint32_t length = primary;
+  if (primary == 7u) {
+    uint32_t footer = 0;
+    if (!lengthTree.decode(reader, footer) || footer >= 249u) return false;
+    length += footer;
+  }
+  match.offsetSlot = slot;
+  match.primaryLength = length + 2u;
   return true;
 }
 
