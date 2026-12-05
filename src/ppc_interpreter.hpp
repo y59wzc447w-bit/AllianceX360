@@ -301,6 +301,50 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
         const uint32_t rs = rt, rA = ra;
         result = ~(s.gpr[rs] & s.gpr[rb]);
         s.gpr[rA] = result;
+      } else if (xo == 24) { // slw rA,rS,rB
+        const uint32_t rs = rt, rA = ra;
+        const uint32_t sh = s.gpr[rb] & 63u;
+        result = sh >= 32u ? 0u : (s.gpr[rs] << sh);
+        s.gpr[rA] = result;
+      } else if (xo == 536) { // srw rA,rS,rB
+        const uint32_t rs = rt, rA = ra;
+        const uint32_t sh = s.gpr[rb] & 63u;
+        result = sh >= 32u ? 0u : (s.gpr[rs] >> sh);
+        s.gpr[rA] = result;
+      } else if (xo == 792) { // sraw rA,rS,rB
+        const uint32_t rs = rt, rA = ra;
+        const uint32_t sh = s.gpr[rb] & 63u;
+        const uint32_t value = s.gpr[rs];
+        const bool negative = (value & 0x80000000u) != 0;
+        if (sh >= 32u) {
+          result = negative ? 0xffffffffu : 0u;
+        } else if (sh == 0u) {
+          result = value;
+        } else {
+          result = value >> sh;
+          if (negative) result |= (0xffffffffu << (32u - sh));
+        }
+        const uint32_t discardedMask = sh >= 32u ? 0xffffffffu :
+            (sh == 0u ? 0u : ((1u << sh) - 1u));
+        const bool shiftedOutOne = (value & discardedMask) != 0;
+        s.xer = (s.xer & ~(1u << 29)) |
+                ((negative && shiftedOutOne) ? (1u << 29) : 0u);
+        s.gpr[rA] = result;
+      } else if (xo == 824) { // srawi rA,rS,SH
+        const uint32_t rs = rt, rA = ra;
+        const uint32_t sh = (insn >> 11) & 31u;
+        const uint32_t value = s.gpr[rs];
+        const bool negative = (value & 0x80000000u) != 0;
+        if (sh == 0u) result = value;
+        else {
+          result = value >> sh;
+          if (negative) result |= (0xffffffffu << (32u - sh));
+        }
+        const uint32_t discardedMask = sh == 0u ? 0u : ((1u << sh) - 1u);
+        const bool shiftedOutOne = (value & discardedMask) != 0;
+        s.xer = (s.xer & ~(1u << 29)) |
+                ((negative && shiftedOutOne) ? (1u << 29) : 0u);
+        s.gpr[rA] = result;
       } else if (xo == 266) { // add rD,rA,rB
         result = s.gpr[ra] + s.gpr[rb];
         s.gpr[rt] = result;
