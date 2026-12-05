@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xex_lzx.hpp"
+#include "xex_lzx_mspack.hpp"
 #include "xex_normal.hpp"
 
 #include <array>
