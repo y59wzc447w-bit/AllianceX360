@@ -265,5 +265,22 @@ int main() {
       10, 15, slot10Base, slot10Extra));
   assert(slot10Extra == 4 && alignedDistance == slot10Base - 2);
 
+  // Complete token path: literal dispatch writes one byte, then a match
+  // token copies overlapping history and advances the same output stream.
+  alliance::runtime::LzxHistoryWindow tokenHistory(15);
+  alliance::runtime::LzxRecentOffsets tokenRecent;
+  std::vector<uint8_t> tokenOutput;
+  alliance::runtime::LzxBitReader tokenLiteralBits(std::vector<uint8_t>{0, 0});
+  assert(alliance::runtime::DecodeLzxCompressedSymbol(
+      dispatchTree, oneLengthTree, oneLengthTree, 15, 1,
+      tokenLiteralBits, tokenHistory, tokenRecent, tokenOutput, 16));
+  assert(tokenOutput.size() == 1 && tokenOutput[0] == 65);
+  alliance::runtime::LzxBitReader tokenMatchBits(std::vector<uint8_t>{0, 0x80});
+  assert(alliance::runtime::DecodeLzxCompressedSymbol(
+      dispatchTree, oneLengthTree, oneLengthTree, 15, 1,
+      tokenMatchBits, tokenHistory, tokenRecent, tokenOutput, 16));
+  assert(tokenOutput.size() == 3 && tokenOutput[1] == 65 &&
+         tokenOutput[2] == 65 && tokenHistory.produced() == 3);
+
   return 0;
 }
