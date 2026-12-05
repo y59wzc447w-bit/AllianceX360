@@ -2,9 +2,10 @@ name: Windows x64 build and auto-release
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'feature/**' ]
     tags: [ 'v*' ]
   pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
@@ -19,8 +20,8 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -A x64
       - name: Build Release
-        run: cmake --build build --config Release
-      - name: Upload executable
+        run: cmake --build build --config Release --parallel
+      - name: Upload single unified executable
         uses: actions/upload-artifact@v4
         with:
           name: AllianceX360-windows-x64
@@ -28,8 +29,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    # Publish a fresh version automatically after each successful push to main.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))
     needs: build
     runs-on: windows-latest
     permissions:
@@ -40,7 +40,7 @@ jobs:
         with:
           name: AllianceX360-windows-x64
           path: release
-      - name: Create GitHub Release and attach executable
+      - name: Create GitHub Release and attach unified executable
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.${{ github.run_number }}
