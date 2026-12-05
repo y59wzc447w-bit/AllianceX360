@@ -207,5 +207,22 @@ int main() {
   assert(!alliance::runtime::DecodeLzxCompressedBlockTrees(
       truncatedTrees, 15, unsupportedHeader, retainedMain, retainedLengths, compressedTrees));
 
+  // Main-tree symbol dispatch: literals remain byte values; symbols >=256
+  // are passed onward to match decoding.
+  std::vector<uint8_t> dispatchLengths(256u + 8u * (2u * 15u - 2u), 0);
+  dispatchLengths[65] = 1;
+  dispatchLengths[256] = 1;
+  alliance::runtime::LzxHuffmanTable dispatchTree;
+  assert(dispatchTree.build(dispatchLengths, 16));
+  alliance::runtime::LzxMainSymbol decodedMain{};
+  alliance::runtime::LzxBitReader literalBits(std::vector<uint8_t>{0x00, 0x00});
+  assert(alliance::runtime::DecodeLzxMainSymbol(
+      dispatchTree, literalBits, 15, decodedMain));
+  assert(decodedMain.isLiteral && decodedMain.literal == 65);
+  alliance::runtime::LzxBitReader matchBits(std::vector<uint8_t>{0x00, 0x80});
+  assert(alliance::runtime::DecodeLzxMainSymbol(
+      dispatchTree, matchBits, 15, decodedMain));
+  assert(!decodedMain.isLiteral && decodedMain.matchSymbol == 256);
+
   return 0;
 }
