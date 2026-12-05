@@ -1670,7 +1670,7 @@ static void Launch(){
  alliance::runtime::XexDecryptProvider decryptProvider;
  if(hasImageKey)decryptProvider=alliance::runtime::MakeXexAesCbcProvider(imageKey);
  std::wstring report=L"AllianceX360 guest launch diagnostic\n\nFile: "+path.filename().wstring()+L"\n";
- if(usedDevkitUnwrap)report+=L"XEX image key: XEX2 Devkit ImageKey unwrapped from security info\n";
+ if(usedDevkitUnwrap)report+=L"XEX image key: XEX2 Devkit candidate derived from security info; integrity validation pending\n";
  else if(keyStatus==alliance::crypto::XexImageKeyParseStatus::Ready)report+=L"XEX image key: external key supplied (value hidden)\n";
  else if(keyStatus==alliance::crypto::XexImageKeyParseStatus::InvalidFormat)report+=L"XEX image key: configured value is invalid; expected exactly 32 hexadecimal characters\n";
  else if(attemptedDevkitUnwrap)report+=L"XEX2 Devkit ImageKey unwrap failed; encrypted payload will fail closed\n";
