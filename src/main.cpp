@@ -724,9 +724,12 @@ class XexLoader{
   return pe<=v.size()&&v.size()-pe>=4&&v[pe]=='P'&&v[pe+1]=='E'&&v[pe+2]==0&&v[pe+3]==0;
  }
  static bool validImage(const XexMetadata&m,const std::vector<uint8_t>&image){
-  if(image.size()!=m.imageSize||!validPe(image))return false;
-  if(m.pageDescriptors.empty())return true;
-  return m.pageCoverageMatches&&VerifyXexPageDescriptorChain(
+  // Integrity validation is mandatory: never treat a missing descriptor
+  // table as an implicitly trusted image.
+  if(image.size()!=m.imageSize||!validPe(image)||
+     m.pageDescriptors.empty()||!m.pageCoverageMatches)
+   return false;
+  return VerifyXexPageDescriptorChain(
       image,m.pageDescriptors,m.imageHash,m.pageSize);
  }
 public:
