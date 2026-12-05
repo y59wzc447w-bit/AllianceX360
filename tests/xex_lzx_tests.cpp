@@ -195,13 +195,17 @@ int main() {
   std::vector<uint8_t> retainedMain(10, 2), retainedLengths(7, 3);
   alliance::runtime::LzxBitReader truncatedTrees(std::vector<uint8_t>{});
   const auto treeCheckpoint = truncatedTrees.checkpoint();
+  alliance::runtime::LzxBlockHeader verbatimHeader{};
+  verbatimHeader.type = 1;
   assert(!alliance::runtime::DecodeLzxCompressedBlockTrees(
-      truncatedTrees, 15, 1, retainedMain, retainedLengths, compressedTrees));
+      truncatedTrees, 15, verbatimHeader, retainedMain, retainedLengths, compressedTrees));
   assert(truncatedTrees.byteOffset() == treeCheckpoint.offset);
   assert(retainedMain.size() == 10 && retainedMain[0] == 2);
   assert(retainedLengths.size() == 7 && retainedLengths[0] == 3);
+  alliance::runtime::LzxBlockHeader unsupportedHeader{};
+  unsupportedHeader.type = 3;
   assert(!alliance::runtime::DecodeLzxCompressedBlockTrees(
-      truncatedTrees, 15, 3, retainedMain, retainedLengths, compressedTrees));
+      truncatedTrees, 15, unsupportedHeader, retainedMain, retainedLengths, compressedTrees));
 
   return 0;
 }
