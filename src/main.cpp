@@ -1406,7 +1406,7 @@ static void UpdateGuestRuntimeStatus(){
  const DWORD now=GetTickCount();
  if(gGuestStatusLastUpdate&&now-gGuestStatusLastUpdate<1000)return;
  gGuestStatusLastUpdate=now;
- const auto&guest=*gGuestSession;
+ auto&guest=*gGuestSession;
  const auto*thread=guest.scheduler.thread(guest.threadId);
  const uint32_t pc=thread?thread->context.pc:guest.result.entryPoint;
  wchar_t status[256]{};
