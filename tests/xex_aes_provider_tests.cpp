@@ -40,6 +40,48 @@ int main() {
   assert(provider(basic,file,output));
   for (size_t i=4;i<20;++i) assert(output[i]==0);
 
+  // NIST SP 800-38A AES-128-CBC two-block vector. Basic compression
+  // splits the encrypted stream into two data blocks; CBC chaining must
+  // continue across the boundary rather than resetting the IV.
+  alliance::crypto::XexImageKey nistKey;
+  assert(nistKey.parseHex("2b7e151628aed2a6abf7158809cf4f3c"));
+  auto nistProvider = MakeXexAesCbcProvider(nistKey);
+  const std::array<uint8_t,32> nistCipher{
+    0x76,0x49,0xab,0xac,0x81,0x19,0xb2,0x46,
+    0xce,0xe9,0x8e,0x9b,0x12,0xe9,0x19,0x7d,
+    0x50,0x86,0xcb,0x9b,0x50,0x72,0x19,0xee,
+    0x95,0xdb,0x11,0x3a,0x91,0x76,0x78,0xb2
+  };
+  const std::array<uint8_t,32> nistPlain{
+    0x6b,0xc1,0xbe,0xe2,0x2e,0x40,0x9f,0x96,
+    0xe9,0x3d,0x7e,0x11,0x73,0x93,0x17,0x2a,
+    0xae,0x2d,0x8a,0x57,0x1e,0x03,0xac,0x9c,
+    0x9e,0xb7,0x6f,0xac,0x45,0xaf,0x8e,0x51
+  };
+  std::vector<uint8_t> basicFile(36,0xa5);
+  std::copy(nistCipher.begin(),nistCipher.end(),basicFile.begin()+4);
+  XexEncryptionMetadata chained{};
+  chained.encryptionType=1; chained.compressionType=1;
+  chained.encryptedRegionOffset=4; chained.encryptedRegionSize=32;
+  chained.regionBoundsValidated=true;
+  chained.basicBlocks.push_back({16,0});
+  chained.basicBlocks.push_back({16,0});
+  std::vector<uint8_t> chainedOutput;
+  assert(nistProvider(chained,basicFile,chainedOutput));
+  assert(chainedOutput.size()==basicFile.size());
+  for(size_t i=0;i<nistPlain.size();++i)
+    assert(chainedOutput[4+i]==nistPlain[i]);
+  for(size_t i=0;i<4;++i) assert(chainedOutput[i]==0xa5);
+
+  // A zero-filled expansion span consumes no ciphertext and must not
+  // disturb CBC chaining between adjacent packed data blocks.
+  chained.basicBlocks.clear();
+  chained.basicBlocks.push_back({16,16});
+  chained.basicBlocks.push_back({16,0});
+  assert(nistProvider(chained,basicFile,chainedOutput));
+  for(size_t i=0;i<16;++i) assert(chainedOutput[4+i]==nistPlain[i]);
+  for(size_t i=0;i<16;++i) assert(chainedOutput[20+i]==nistPlain[16+i]);
+
   basic.encryptedRegionSize=15;
   assert(!provider(basic,file,output));
   return 0;
