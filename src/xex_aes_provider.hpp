@@ -89,8 +89,10 @@ inline bool UnwrapXex2DevkitImageKey(
     return false;
   std::array<uint8_t,16> unwrapped{};
   std::copy(plaintext.begin(), plaintext.end(), unwrapped.begin());
-  std::fill(plaintext.begin(), plaintext.end(), 0);
-  return imageKey.assign(unwrapped);
+  const bool assigned=imageKey.assign(unwrapped);
+  SecureZeroMemory(unwrapped.data(),unwrapped.size());
+  SecureZeroMemory(plaintext.data(),plaintext.size());
+  return assigned;
 }
 
 } // namespace alliance::runtime
