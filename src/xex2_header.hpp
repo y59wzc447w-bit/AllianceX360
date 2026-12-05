@@ -43,8 +43,12 @@ inline bool ParseXex2Header(const std::vector<uint8_t>& file,
   staged.moduleFlags = ReadXex2Be32(file.data() + 0x04);
   staged.peDataOffset = ReadXex2Be32(file.data() + 0x08);
   staged.securityInfoOffset = ReadXex2Be32(file.data() + 0x10);
-  if (staged.peDataOffset >= file.size() ||
-      staged.securityInfoOffset >= file.size())
+  // XEX2 permits zero-valued offsets in headers where the corresponding
+  // structure is absent/unused. Validate nonzero offsets without rejecting
+  // such metadata-only or partial containers.
+  if ((staged.peDataOffset && staged.peDataOffset >= file.size()) ||
+      (staged.securityInfoOffset &&
+       uint64_t(staged.securityInfoOffset) + 4 > file.size()))
     return false;
 
   try {
