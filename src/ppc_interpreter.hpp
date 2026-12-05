@@ -34,7 +34,8 @@ inline bool BranchCondition(PpcState& s, uint32_t bo, uint32_t bi) {
   bool ctrOk = true;
   if ((bo & 4u) == 0) {
     --s.ctr;
-    ctrOk = ((s.ctr != 0u) == ((bo & 2u) != 0));
+    // BO[3]=1 requests CTR==0; BO[3]=0 requests CTR!=0.
+    ctrOk = ((s.ctr != 0u) != ((bo & 2u) != 0));
   }
   const bool crBit = ((s.cr >> (31u - bi)) & 1u) != 0;
   const bool crOk = (bo & 16u) != 0 || crBit == ((bo & 8u) != 0);
