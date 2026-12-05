@@ -81,5 +81,24 @@ int main() {
   assert(alliance::runtime::ParseLzxBlockHeader(headerReader, 15, parsed));
   assert(parsed.type == 1 && parsed.length == 5);
 
+  // A truncated ALIGNED header must restore the reader and clear output.
+  std::vector<uint8_t> alignedBits;
+  auto appendAligned = [&alignedBits](uint32_t value, uint32_t count) {
+    for (uint32_t bit = count; bit; --bit)
+      alignedBits.push_back(static_cast<uint8_t>((value >> (bit - 1)) & 1u));
+  };
+  appendAligned(2, 3);
+  appendAligned(0, 16);
+  appendAligned(3, 8);
+  appendAligned(0, 3); // only one of the eight aligned lengths present
+  auto truncatedAlignedBytes = packLzxBits(alignedBits);
+  alliance::runtime::LzxBitReader truncatedAlignedReader(truncatedAlignedBytes);
+  const auto initialOffset = truncatedAlignedReader.byteOffset();
+  alliance::runtime::LzxBlockHeader failedHeader{};
+  assert(!alliance::runtime::ParseLzxBlockHeader(
+      truncatedAlignedReader, 15, failedHeader));
+  assert(failedHeader.type == 0 && failedHeader.length == 0);
+  assert(truncatedAlignedReader.byteOffset() == initialOffset);
+
   return 0;
 }
