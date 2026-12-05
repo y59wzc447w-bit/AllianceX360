@@ -115,5 +115,19 @@ int main() {
   mem[0x1000]=(27u<<26)|(6u<<21)|(8u<<16)|0x00ffu;
   assert(Step(s,read,write)==StepStatus::Ok && s.gpr[8]==0x12cb5678u);
   assert(s.cr==0x87654321u && s.xer==0x20000000u);
+  // Logical word shifts zero-fill and treat counts >= 32 as zero.
+  s.pc=0x1000; s.gpr[9]=0x80000001u; s.gpr[10]=1u;
+  mem[0x1000]=(31u<<26)|(11u<<21)|(9u<<16)|(10u<<11)|(24u<<1); // slw r11,r9,r10
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[11]==2u);
+  s.pc=0x1000; s.gpr[10]=32u;
+  mem[0x1000]=(31u<<26)|(11u<<21)|(9u<<16)|(10u<<11)|(536u<<1); // srw r11,r9,r10
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[11]==0u);
+  // Arithmetic shifts sign-extend and set CA only for negative values with shifted-out 1s.
+  s.pc=0x1000; s.gpr[9]=0x80000003u; s.gpr[10]=1u; s.xer=0;
+  mem[0x1000]=(31u<<26)|(11u<<21)|(9u<<16)|(10u<<11)|(792u<<1); // sraw r11,r9,r10
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[11]==0xc0000001u && (s.xer&(1u<<29)));
+  s.pc=0x1000; s.gpr[9]=0x80000000u; s.xer=1u<<29;
+  mem[0x1000]=(31u<<26)|(11u<<21)|(9u<<16)|(1u<<11)|(824u<<1); // srawi r11,r9,1
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[11]==0xc0000000u && !(s.xer&(1u<<29)));
   return 0;
 }
