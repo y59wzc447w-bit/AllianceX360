@@ -16,6 +16,16 @@ static std::vector<uint8_t> packLzxBits(const std::vector<uint8_t>& bits) {
 }
 
 int main() {
+  // Failed bit reads are transactional: the caller can retry from the
+  // same stream position rather than inheriting a partially consumed word.
+  alliance::runtime::LzxBitReader atomicReader(std::vector<uint8_t>{0x34, 0x12});
+  uint32_t atomicValue = 0xdeadbeef;
+  assert(!atomicReader.readBits(17, atomicValue));
+  assert(atomicValue == 0);
+  assert(atomicReader.byteOffset() == 0);
+  assert(atomicReader.readBits(16, atomicValue));
+  assert(atomicValue == 0x3412);
+
   alliance::runtime::LzxHuffmanTable table;
   assert(table.build({1, 2, 2}));
   // LZX words are little-endian, but bits are consumed MSB-first.
