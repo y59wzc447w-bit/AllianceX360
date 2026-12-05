@@ -629,14 +629,6 @@ class LzxRecentOffsets {
 // End-to-end offset resolution for one decoded match symbol. Repeat slots
 // consume no offset bits; regular slots read the slot's verbatim bits and
 // update the R0/R1/R2 LRU registers only after a valid distance is obtained.
-inline bool ResolveLzxMatchDistance(uint32_t slot, uint32_t windowBits,
-                                   LzxBitReader& reader,
-                                   LzxRecentOffsets& recent,
-                                   uint32_t& distance) {
-  return ResolveLzxMatchDistance(slot, windowBits, 1, LzxHuffmanTable{},
-                                reader, recent, distance);
-}
-
 // Block-type-aware distance resolver. ALIGNED blocks split offsets with more
 // than three extra bits into a verbatim high part and a 3-bit Huffman suffix.
 inline bool ResolveLzxMatchDistance(uint32_t slot, uint32_t windowBits,
@@ -673,7 +665,14 @@ inline bool ResolveLzxMatchDistance(uint32_t slot, uint32_t windowBits,
   }
   return true;
 }
-}  // namespace alliance::runtime
+
+inline bool ResolveLzxMatchDistance(uint32_t slot, uint32_t windowBits,
+                                   LzxBitReader& reader,
+                                   LzxRecentOffsets& recent,
+                                   uint32_t& distance) {
+  return ResolveLzxMatchDistance(slot, windowBits, 1, LzxHuffmanTable{},
+                                reader, recent, distance);
+}
 struct LzxDecodedMatch {
   uint32_t length = 0;
   uint32_t distance = 0;
@@ -712,3 +711,5 @@ inline bool DecodeLzxMatch(
 }
 
 
+
+}  // namespace alliance::runtime
