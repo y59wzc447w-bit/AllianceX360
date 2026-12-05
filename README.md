@@ -7,7 +7,7 @@ The project is being developed incrementally: XEX2 metadata inspection, import-l
 ## Current development areas
 
 - XEX2 header, security metadata, import-library directory, and static-library inspection
-- Limited PE extraction for supported unencrypted XEX layouts
+- XEX2 extraction for supported unencrypted layouts: uncompressed, Basic zero-fill, and Normal/LZX block-chain framing with LZX decode and Intel E8 transform
 - Guest virtual address space, bounded guest heap, and PE mapping groundwork
 - Partial PowerPC interpreter and execution loop (expanded integer ALU/compare/rotate-mask/shift/divide/carry instructions, update-form integer loads/stores and bounded execution loop; still incomplete and not retail-game compatible)
 - Kernel/XAM export ordinal metadata and a small set of explicit kernel handlers
@@ -23,7 +23,7 @@ The current Win32 shell defaults to the NXE-inspired theme. The local library su
 
 ## Known XEX limitations
 
-The current extractor supports only unencrypted XEX2 images with no compression or Basic zero-fill compression. Retail encrypted images and Normal/LZX compression are not yet supported. unsupported PE relocation types (the mapper now applies PE32 HIGHLOW base relocations), broad Kernel/XAM compatibility, XUI, authentic Xenos graphics, audio, and full dashboard execution remain incomplete.
+The current extractor supports unencrypted XEX2 images using uncompressed, Basic zero-fill, and Normal/LZX compression paths, including validated block-chain framing and Intel E8 transform. Retail encrypted images remain unsupported; no retail decryption bypass is implemented. The PE mapper applies PE32 HIGHLOW base relocations and rejects unsupported relocation types. Broad Kernel/XAM compatibility, XUI, authentic Xenos graphics, audio, and full retail dashboard/game execution remain incomplete. The Normal/LZX path is CI-tested but has not yet been validated against a legally obtained decrypted commercial-title image.
 
 A static analysis of the user-supplied Dashboard XEX is documented in [docs/dash-xex-analysis.md](docs/dash-xex-analysis.md). The executable payload itself is not included in this repository.
 
