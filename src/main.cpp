@@ -645,22 +645,6 @@ static void Refresh(){
 }
 static void Load(){auto f=SettingsPath();wchar_t b[32768]{};GetPrivateProfileStringW(L"Dashboard",L"Mode",L"NXE",b,32768,f.c_str());gMode=b;if(gMode!=L"Blades"&&gMode!=L"NXE"&&gMode!=L"Metro")gMode=L"NXE";int count=GetPrivateProfileIntW(L"Library",L"Count",0,f.c_str());for(int i=0;i<count&&i<500;i++){wchar_t k[32]{};wsprintfW(k,L"Item%d",i);GetPrivateProfileStringW(L"Library",k,L"",b,32768,f.c_str());if(b[0]&&std::filesystem::is_regular_file(b)&&std::find(gItems.begin(),gItems.end(),b)==gItems.end())gItems.emplace_back(b);}Refresh();}
 static void SetStatus(const wchar_t*s){if(gStatus)SetWindowTextW(gStatus,s);}
-static DWORD gGuestStatusLastUpdate=0;
-static void UpdateGuestRuntimeStatus(){
- if(!gGuestSession||!gStatus)return;
- const DWORD now=GetTickCount();
- if(gGuestStatusLastUpdate&&now-gGuestStatusLastUpdate<1000)return;
- gGuestStatusLastUpdate=now;
- const auto&guest=*gGuestSession;
- const auto*thread=guest.scheduler.thread(guest.threadId);
- const uint32_t pc=thread?thread->context.pc:guest.result.entryPoint;
- wchar_t status[256]{};
- if(guest.executionStopped)
-  wsprintfW(status,L"GUEST STOPPED · %llu PPC instructions · PC 0x%08X · %s",(unsigned long long)guest.executedInstructions,pc,guest.stopReason.c_str());
- else
-  wsprintfW(status,L"GUEST RUNNING · %llu PPC instructions · PC 0x%08X · timer quantum 500",(unsigned long long)guest.executedInstructions,pc);
- SetStatus(status);
-}
 static void UpdateSelectionInfo(){
  if(!gDetails)return;
  size_t n=SelectedItemIndex();
@@ -1416,6 +1400,23 @@ struct PersistentGuestSession {
  std::wstring stopReason;
 };
 static std::unique_ptr<PersistentGuestSession> gGuestSession;
+static DWORD gGuestStatusLastUpdate=0;
+static void UpdateGuestRuntimeStatus(){
+ if(!gGuestSession||!gStatus)return;
+ const DWORD now=GetTickCount();
+ if(gGuestStatusLastUpdate&&now-gGuestStatusLastUpdate<1000)return;
+ gGuestStatusLastUpdate=now;
+ const auto&guest=*gGuestSession;
+ const auto*thread=guest.scheduler.thread(guest.threadId);
+ const uint32_t pc=thread?thread->context.pc:guest.result.entryPoint;
+ wchar_t status[256]{};
+ if(guest.executionStopped)
+  wsprintfW(status,L"GUEST STOPPED · %llu PPC instructions · PC 0x%08X · %s",(unsigned long long)guest.executedInstructions,pc,guest.stopReason.c_str());
+ else
+  wsprintfW(status,L"GUEST RUNNING · %llu PPC instructions · PC 0x%08X · timer quantum 500",(unsigned long long)guest.executedInstructions,pc);
+ SetStatus(status);
+}
+
 
 static bool InspectXex(const std::filesystem::path& p,std::wstring& report){
  std::ifstream in(p,std::ios::binary);if(!in){report=L"Cannot open XEX file.";return false;}
