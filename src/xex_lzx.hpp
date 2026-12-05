@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <algorithm>
 #include <vector>
 
 namespace alliance::runtime {
@@ -231,5 +232,57 @@ class LzxHuffmanTable {
   uint32_t maxBits_ = 0;
   std::vector<uint32_t> counts_, firstCode_, firstSymbol_, symbols_;
 };
+
+ 
+// Reads an LZX pretree and expands a code-length range using the LZX
+// run-length symbols (17/18 = zero runs, 19 = repeated delta).
+inline bool DecodeLzxCodeLengths(LzxBitReader& reader,
+                                std::vector<uint8_t>& lengths,
+                                size_t first, size_t last) {
+  if (first > last || last > lengths.size()) return false;
+  std::vector<uint8_t> pretreeLengths(20);
+  uint32_t value = 0;
+  for (auto& len : pretreeLengths) {
+    if (!reader.readBits(4, value)) return false;
+    len = static_cast<uint8_t>(value);
+  }
+  LzxHuffmanTable pretree;
+  if (!pretree.build(pretreeLengths, 16)) return false;
+
+  size_t pos = first;
+  while (pos < last) {
+    uint32_t sym = 0;
+    if (!pretree.decode(reader, sym)) return false;
+    if (sym <= 16) {
+      lengths[pos] = static_cast<uint8_t>((lengths[pos] + 17u - sym) % 17u);
+      ++pos;
+    } else if (sym == 17 || sym == 18) {
+      uint32_t extra = 0;
+      const uint32_t runBase = sym == 17 ? 4u : 20u;
+      const uint32_t extraBits = sym == 17 ? 4u : 5u;
+      if (!reader.readBits(extraBits, extra)) return false;
+      const size_t run = runBase + extra;
+      if (run > last - pos) return false;
+      std::fill(lengths.begin() + static_cast<std::ptrdiff_t>(pos),
+                lengths.begin() + static_cast<std::ptrdiff_t>(pos + run), 0);
+      pos += run;
+    } else if (sym == 19) {
+      uint32_t delta = 0, extra = 0;
+      if (!pretree.decode(reader, delta) || delta > 16 ||
+          !reader.readBits(1, extra)) return false;
+      const size_t run = 4u + extra;
+      if (run > last - pos) return false;
+      const uint8_t decoded =
+          static_cast<uint8_t>((lengths[pos] + 17u - delta) % 17u);
+      std::fill(lengths.begin() + static_cast<std::ptrdiff_t>(pos),
+                lengths.begin() + static_cast<std::ptrdiff_t>(pos + run),
+                decoded);
+      pos += run;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
 
 }  // namespace alliance::runtime
