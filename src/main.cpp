@@ -1670,6 +1670,7 @@ static void PollGuideButton(HWND){ }
 #endif
 
 static void Launch(){
+ try {
  size_t n=SelectedItemIndex();
  if(n==SIZE_MAX){SetStatus(L"Select a title in the library first.");return;}
  std::filesystem::path path=gItems[n];
@@ -1765,6 +1766,11 @@ static void Launch(){
  }
  MessageBoxW(GetActiveWindow(),report.c_str(),L"AllianceX360 guest launch diagnostic",MB_ICONINFORMATION);
  SetStatus(result.status==alliance::runtime::BootStatus::Started?L"Guest boot smoke-test completed; see diagnostic for stop reason.":L"Guest launch blocked during boot; diagnostic explains the stage.");
+ } catch (...) {
+  OutputDebugStringW(L"AllianceX360: C++ exception escaped the XEX launch pipeline.\\n");
+  SetStatus(L"LAUNCH FAILED · exception caught; dashboard is still running.");
+  MessageBoxW(GetActiveWindow(),L"An exception occurred while starting this XEX. The dashboard was kept open. Check the launch diagnostics.",L"AllianceX360 launch error",MB_ICONERROR);
+ }
 }
 static void Mode(const wchar_t*m){
  if(!m)return;
@@ -1953,4 +1959,19 @@ case WM_DESTROY:KillTimer(h,1);KillTimer(h,2);Save();
 #endif
 if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);if(gPanelBrush)DeleteObject(gPanelBrush);if(gEditBrush)DeleteObject(gEditBrush);PostQuitMessage(0);return 0;
 }return DefWindowProcW(h,msg,w,l);}
-int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){ACCEL keys[]={{FVIRTKEY|FCONTROL,'O',ID_ADD},{FVIRTKEY,VK_RETURN,ID_LAUNCH},{FVIRTKEY,VK_DELETE,ID_REMOVE},{FVIRTKEY,VK_F1,ID_RUNTIME},{FVIRTKEY,VK_F2,ID_RUNTIME_EXTRACT},{FVIRTKEY,VK_F5,ID_REFRESH},{FVIRTKEY,VK_F10,ID_GUIDE}};gAccelerators=CreateAcceleratorTableW(keys,(int)(sizeof(keys)/sizeof(keys[0])));WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=WndProc;wc.lpszClassName=L"AllianceStandaloneDashboard";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&wc);HWND h=CreateWindowW(wc.lpszClassName,L"AllianceX360 Dashboard",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,900,700,nullptr,nullptr,inst,nullptr);if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){if(!gAccelerators||!TranslateAcceleratorW(h,gAccelerators,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}if(gAccelerators)DestroyAcceleratorTable(gAccelerators);return (int)m.wParam;}
+
+// Last-resort crash breadcrumb. This does not pretend to recover from an access
+// violation; it records the exception so a silent process exit can be diagnosed.
+static LONG WINAPI AllianceUnhandledExceptionFilter(EXCEPTION_POINTERS* info){
+ char line[256]{};
+ const DWORD code=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionCode:0;
+ const ULONG_PTR address=(info&&info->ExceptionRecord)?reinterpret_cast<ULONG_PTR>(info->ExceptionRecord->ExceptionAddress):0;
+ wsprintfA(line,"AllianceX360 fatal exception: code=0x%08lX address=0x%p\\r\\n",code,reinterpret_cast<void*>(address));
+ HANDLE file=CreateFileA("AllianceX360-crash.log",FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(file!=INVALID_HANDLE_VALUE){DWORD written=0;WriteFile(file,line,(DWORD)lstrlenA(line),&written,nullptr);CloseHandle(file);}
+ OutputDebugStringA(line);
+ return EXCEPTION_EXECUTE_HANDLER;
+}
+
+int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
+ SetUnhandledExceptionFilter(AllianceUnhandledExceptionFilter);ACCEL keys[]={{FVIRTKEY|FCONTROL,'O',ID_ADD},{FVIRTKEY,VK_RETURN,ID_LAUNCH},{FVIRTKEY,VK_DELETE,ID_REMOVE},{FVIRTKEY,VK_F1,ID_RUNTIME},{FVIRTKEY,VK_F2,ID_RUNTIME_EXTRACT},{FVIRTKEY,VK_F5,ID_REFRESH},{FVIRTKEY,VK_F10,ID_GUIDE}};gAccelerators=CreateAcceleratorTableW(keys,(int)(sizeof(keys)/sizeof(keys[0])));WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=WndProc;wc.lpszClassName=L"AllianceStandaloneDashboard";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&wc);HWND h=CreateWindowW(wc.lpszClassName,L"AllianceX360 Dashboard",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,900,700,nullptr,nullptr,inst,nullptr);if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){if(!gAccelerators||!TranslateAcceleratorW(h,gAccelerators,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}if(gAccelerators)DestroyAcceleratorTable(gAccelerators);return (int)m.wParam;}
