@@ -633,22 +633,46 @@ inline bool ResolveLzxMatchDistance(uint32_t slot, uint32_t windowBits,
                                    LzxBitReader& reader,
                                    LzxRecentOffsets& recent,
                                    uint32_t& distance) {
-  distance = 0;
-  if (slot <= 2)
-    return recent.resolve(slot, 0, distance);
-
-  uint32_t base = 0, extraBits = 0;
-  if (!GetLzxPositionSlot(slot, windowBits, base, extraBits))
-    return false;
-  uint32_t verbatim = 0;
-  if (!reader.readBits(extraBits, verbatim))
-    return false;
-  uint32_t regularDistance = 0;
-  if (!DecodeLzxMatchDistance(slot, windowBits, verbatim, regularDistance))
-    return false;
-  return recent.resolve(slot, regularDistance, distance);
+  return ResolveLzxMatchDistance(slot, windowBits, 1, LzxHuffmanTable{},
+                                reader, recent, distance);
 }
 
+// Block-type-aware distance resolver. ALIGNED blocks split offsets with more
+// than three extra bits into a verbatim high part and a 3-bit Huffman suffix.
+inline bool ResolveLzxMatchDistance(uint32_t slot, uint32_t windowBits,
+                                   uint32_t blockType,
+                                   const LzxHuffmanTable& alignedTree,
+                                   LzxBitReader& reader,
+                                   LzxRecentOffsets& recent,
+                                   uint32_t& distance) {
+  distance = 0;
+  if (blockType != 1 && blockType != 2) return false;
+  if (slot <= 2) return recent.resolve(slot, 0, distance);
+  uint32_t base = 0, extraBits = 0;
+  if (!GetLzxPositionSlot(slot, windowBits, base, extraBits)) return false;
+  const auto saved = reader.checkpoint();
+  uint32_t combined = 0;
+  if (blockType == 2 && extraBits > 3) {
+    uint32_t high = 0, low = 0;
+    if (!reader.readBits(extraBits - 3, high) ||
+        !alignedTree.decode(reader, low) || low > 7u) {
+      reader.restore(saved);
+      return false;
+    }
+    combined = (high << 3) | low;
+  } else if (!reader.readBits(extraBits, combined)) {
+    reader.restore(saved);
+    return false;
+  }
+  uint32_t regularDistance = 0;
+  if (!DecodeLzxMatchDistance(slot, windowBits, combined, regularDistance) ||
+      !recent.resolve(slot, regularDistance, distance)) {
+    reader.restore(saved);
+    distance = 0;
+    return false;
+  }
+  return true;
+}
 }  // namespace alliance::runtime
 struct LzxDecodedMatch {
   uint32_t length = 0;
@@ -659,12 +683,13 @@ struct LzxDecodedMatch {
 // match symbol. Offset registers are copied and committed only after all
 // fields decode successfully.
 inline bool DecodeLzxMatch(
-    uint32_t mainSymbol, uint32_t windowBits,
+    uint32_t mainSymbol, uint32_t windowBits, uint32_t blockType,
     const LzxHuffmanTable& lengthTree, const LzxHuffmanTable& alignedTree,
     LzxBitReader& reader, LzxRecentOffsets& recent,
     LzxDecodedMatch& decoded) {
   decoded = {};
-  if (windowBits < 15 || windowBits > 21 || mainSymbol < 256u)
+  if (windowBits < 15 || windowBits > 21 || mainSymbol < 256u ||
+      (blockType != 1 && blockType != 2))
     return false;
   const auto savedReader = reader.checkpoint();
   LzxRecentOffsets stagedRecent = recent;
@@ -675,8 +700,8 @@ inline bool DecodeLzxMatch(
     return false;
   }
   uint32_t distance = 0;
-  if (!ResolveLzxMatchDistance(code.offsetSlot, windowBits, reader,
-                               stagedRecent, distance)) {
+  if (!ResolveLzxMatchDistance(code.offsetSlot, windowBits, blockType,
+                               alignedTree, reader, stagedRecent, distance)) {
     reader.restore(savedReader);
     return false;
   }
