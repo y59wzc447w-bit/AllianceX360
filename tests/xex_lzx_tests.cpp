@@ -56,5 +56,20 @@ int main() {
   std::vector<uint8_t> unchanged(4, 3);
   assert(!alliance::runtime::DecodeLzxCodeLengths(
       truncated, unchanged, 0, unchanged.size()));
+  // VERBATIM block header: type 1, length 5.
+  std::vector<uint8_t> headerBits;
+  auto appendHeader = [&headerBits](uint32_t value, uint32_t count) {
+    for (uint32_t bit = count; bit; --bit)
+      headerBits.push_back(static_cast<uint8_t>((value >> (bit - 1)) & 1u));
+  };
+  appendHeader(1, 3);
+  appendHeader(0, 16);
+  appendHeader(5, 8);
+  auto headerBytes = packLzxBits(headerBits);
+  alliance::runtime::LzxBitReader headerReader(headerBytes);
+  alliance::runtime::LzxBlockHeader parsed{};
+  assert(alliance::runtime::ParseLzxBlockHeader(headerReader, 15, parsed));
+  assert(parsed.type == 1 && parsed.length == 5);
+
   return 0;
 }
