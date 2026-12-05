@@ -1484,6 +1484,15 @@ static void ExportXexPe(const std::filesystem::path& source){
  MessageBoxW(GetActiveWindow(),L"PE image extracted and signature-checked. Xbox imports, relocations, PPC execution and console services are still required to run the game.",L"XEX PE extraction complete",MB_ICONINFORMATION);
 }
 
+static void Mode(const wchar_t*m){
+ if(!m)return;
+ gMode=m;
+ gCarouselIndex=0;gCarouselPosition=0.0;gCarouselAnimating=false;
+ if(HWND h=GetActiveWindow()){KillTimer(h,1);InvalidateRect(h,nullptr,TRUE);}
+ Save();
+ std::wstring status=L"Dashboard mode: "+gMode+L" · carousel reset to HOME";
+ SetStatus(status.c_str());
+}
 static void ShowGuideQuickMenu(HWND owner){
  HMENU menu=CreatePopupMenu();if(!menu){SetStatus(L"Guide menu unavailable: Win32 menu allocation failed.");return;}
  AppendMenuW(menu,MF_STRING,201,L"My Games / Library");
