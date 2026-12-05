@@ -285,4 +285,65 @@ inline bool DecodeLzxCodeLengths(LzxBitReader& reader,
   return true;
 }
 
+
+struct LzxBlockHeader {
+  uint32_t type = 0;
+  uint32_t length = 0;
+  std::array<uint8_t, 8> alignedLengths{};
+};
+
+// Parses a block header and its optional ALIGNED offset tree. This consumes
+// only the header/tree lengths; main and length trees are decoded separately.
+inline bool ParseLzxBlockHeader(LzxBitReader& reader, uint32_t windowBits,
+                                LzxBlockHeader& header) {
+  header = {};
+  if (windowBits < 15 || windowBits > 21) return false;
+  uint32_t type = 0, high = 0, low = 0;
+  if (!reader.readBits(3, type) || !reader.readBits(16, high) ||
+      !reader.readBits(8, low) || type < 1 || type > 3)
+    return false;
+  const uint32_t length = (high << 8) | low;
+  if (!length) return false;
+  header.type = type;
+  header.length = length;
+  if (type == 2) {
+    for (auto& len : header.alignedLengths) {
+      uint32_t value = 0;
+      if (!reader.readBits(3, value)) {
+        header = {};
+        return false;
+      }
+      len = static_cast<uint8_t>(value);
+    }
+    LzxHuffmanTable aligned;
+    if (!aligned.build(std::vector<uint8_t>(header.alignedLengths.begin(),
+                                             header.alignedLengths.end()), 7)) {
+      header = {};
+      return false;
+    }
+  }
+  return true;
+}
+
+inline bool BuildLzxMainAndLengthTrees(
+    LzxBitReader& reader, uint32_t windowBits,
+    std::vector<uint8_t>& mainLengths,
+    std::vector<uint8_t>& lengthLengths) {
+  if (windowBits < 15 || windowBits > 21) return false;
+  const size_t positionSlots = 2u * windowBits - 2u;
+  const size_t mainElements = 256u + 8u * positionSlots;
+  const size_t lengthElements = 249u;
+  std::vector<uint8_t> main(mainElements, 0), lengths(lengthElements, 0);
+  if (!DecodeLzxCodeLengths(reader, main, 0, 256) ||
+      !DecodeLzxCodeLengths(reader, main, 256, mainElements) ||
+      !DecodeLzxCodeLengths(reader, lengths, 0, lengthElements))
+    return false;
+  LzxHuffmanTable mainTree, lengthTree;
+  if (!mainTree.build(main, 16) || !lengthTree.build(lengths, 16))
+    return false;
+  mainLengths.swap(main);
+  lengthLengths.swap(lengths);
+  return true;
+}
+
 }  // namespace alliance::runtime
