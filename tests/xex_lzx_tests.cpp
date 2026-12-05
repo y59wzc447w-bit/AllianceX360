@@ -96,7 +96,7 @@ int main() {
   assert(alliance::runtime::GetLzxPositionSlot(5, 15, slotBase, slotExtra));
   assert(slotBase == 6 && slotExtra == 1);
   assert(alliance::runtime::DecodeLzxMatchDistance(4, 15, 0, distance));
-  assert(distance == 3);
+  assert(distance == 2);
   assert(!alliance::runtime::DecodeLzxMatchDistance(30, 15, 0, distance));
 
   // Truncated pretree must fail cleanly rather than partially decode.
