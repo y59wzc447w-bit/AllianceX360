@@ -40,5 +40,13 @@ int main() {
   assert(Step(s,read,write)==StepStatus::Ok && s.ctr==1 && s.pc==0x1008);
   s.pc=0x1000; s.ctr=1; s.cr=0;
   assert(Step(s,read,write)==StepStatus::Ok && s.ctr==0 && s.pc==0x1004);
+  // cmpwi writes the selected CR field, including sticky XER[SO].
+  s.pc=0x1000; s.gpr[5]=0xffffffffu; s.xer=0x80000000u; s.cr=0;
+  mem[0x1000]=(11u<<26)|(2u<<23)|(5u<<16)|1u; // cmpwi cr2,r5,1
+  assert(Step(s,read,write)==StepStatus::Ok);
+  assert(((s.cr>>20)&0xfu)==9u); // LT | SO
+  s.pc=0x1000; s.gpr[5]=1; s.xer=0; s.cr=0;
+  mem[0x1000]=(11u<<26)|(2u<<23)|(5u<<16)|1u;
+  assert(Step(s,read,write)==StepStatus::Ok && ((s.cr>>20)&0xfu)==2u);
   return 0;
 }
