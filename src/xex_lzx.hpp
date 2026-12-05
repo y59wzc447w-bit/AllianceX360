@@ -419,6 +419,50 @@ inline bool BuildLzxMainAndLengthTrees(
   return true;
 }
 
+// LZX position slot base/extra-bit calculation (regular LZX windows).
+// Slot tables follow the canonical recurrence: extraBits=0 for slots 0..3,
+// floor(slot/2)-1 for 4..35, then 17 for extended slots.
+inline bool GetLzxPositionSlot(uint32_t slot, uint32_t windowBits,
+                               uint32_t& base, uint32_t& extraBits) {
+  base = 0;
+  extraBits = 0;
+  if (windowBits < 15 || windowBits > 21) return false;
+  const uint32_t slots = 2u * windowBits - 2u;
+  if (slot >= slots) return false;
+  uint64_t positionBase = 0;
+  for (uint32_t i = 1; i <= slot; ++i) {
+    uint32_t bits = 0;
+    if (i < 4) bits = 0;
+    else if (i < 36) bits = (i >> 1) - 1;
+    else bits = 17;
+    positionBase += uint64_t(1) << bits;
+  }
+  uint32_t bits = 0;
+  if (slot < 4) bits = 0;
+  else if (slot < 36) bits = (slot >> 1) - 1;
+  else bits = 17;
+  if (positionBase > UINT32_MAX) return false;
+  base = static_cast<uint32_t>(positionBase);
+  extraBits = bits;
+  return true;
+}
+
+// Reconstructs a normal LZX match distance from its position slot and
+// verbatim offset bits. Repeat-offset slots 0..2 are handled separately.
+inline bool DecodeLzxMatchDistance(uint32_t slot, uint32_t windowBits,
+                                  uint32_t verbatimBits,
+                                  uint32_t& distance) {
+  uint32_t base = 0, extra = 0;
+  distance = 0;
+  if (slot < 3 || !GetLzxPositionSlot(slot, windowBits, base, extra) ||
+      extra > 17 || (extra < 32 && verbatimBits >= (1u << extra)))
+    return false;
+  const uint64_t value = uint64_t(base) - 2u + verbatimBits + 1u;
+  if (value > UINT32_MAX) return false;
+  distance = static_cast<uint32_t>(value);
+  return true;
+}
+
 struct LzxMatchCode {
   uint32_t offsetSlot = 0;
   uint32_t primaryLength = 0;
