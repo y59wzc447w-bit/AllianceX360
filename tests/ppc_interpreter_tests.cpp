@@ -90,5 +90,13 @@ int main() {
   s.pc=0x1000; s.gpr[13]=0x40000000u;
   mem[0x1000]=(7u<<26)|(14u<<21)|(13u<<16)|4u;
   assert(Step(s,read,write)==StepStatus::Ok && s.gpr[14]==0u);
+  // Extended subf (rB-rA) and neg (0-rA), without record-bit side effects.
+  s.pc=0x1000; s.gpr[15]=9; s.gpr[16]=4; s.cr=0x12345678u; s.xer=0x40000000u;
+  mem[0x1000]=(31u<<26)|(17u<<21)|(15u<<16)|(16u<<11)|(40u<<1); // subf r17,r15,r16
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[17]==0xfffffffbu);
+  assert(s.cr==0x12345678u && s.xer==0x40000000u);
+  s.pc=0x1000; s.gpr[15]=7;
+  mem[0x1000]=(31u<<26)|(18u<<21)|(15u<<16)|(104u<<1); // neg r18,r15
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[18]==0xfffffff9u);
   return 0;
 }
