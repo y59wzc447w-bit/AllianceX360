@@ -1132,6 +1132,9 @@ struct ImportResolveResult {ImportResolveStatus status=ImportResolveStatus::NoIm
 class XexImportResolver {
  static uint32_t be32(const uint8_t*p){return(uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
 public:
+ static uint32_t decodeBe32(const uint8_t*p){return be32(p);}
+
+public:
  ImportResolveResult resolve(const ImportParseResult&parsed,const AddressSpace&memory)const{
   if(parsed.status==ImportParseStatus::NoImportTable)return{ImportResolveStatus::NoImportTable,{}};
   if(parsed.status!=ImportParseStatus::Success)return{ImportResolveStatus::MalformedRecord,{}};
@@ -1353,7 +1356,7 @@ public:
   if(parsed.status!=ImportParseStatus::NoImportTable){
    if(parsed.status!=ImportParseStatus::Success)return{BootStatus::ImportTableInvalid,0,entry};
    XexImportResolver resolver;auto resolved=resolver.resolve(parsed,memory);
-   if(resolved.status!=ImportResolveStatus::Success){BootResult failure{BootStatus::ImportRecordsInvalid,0,entry};failure.importFailureAddress=resolved.failureAddress;failure.importFailureValue=resolved.failureValue;failure.importFailureLibrary=resolved.libraryIndex;failure.importFailureEntry=resolved.entryIndex;failure.importFailureBytes=resolved.failureBytes;failure.hasImportFailureBytes=resolved.hasFailureBytes;return failure;}
+   if(resolved.status!=ImportResolveStatus::Success){BootResult failure{BootStatus::ImportRecordsInvalid,0,entry};failure.importFailureAddress=resolved.failureAddress;failure.importFailureLibrary=resolved.libraryIndex;failure.importFailureEntry=resolved.entryIndex;failure.importFailureBytes=resolved.failureBytes;failure.hasImportFailureBytes=resolved.hasFailureBytes;failure.importFailureValue=resolved.hasFailureBytes?XexImportResolver::decodeBe32(resolved.failureBytes.data()):resolved.failureValue;return failure;}
    const size_t previousThunkCount=linker.thunkCount();
    auto linkStatus=linker.link(resolved,exports,memory);
    if(linkStatus!=ImportLinkStatus::Linked&&linkStatus!=ImportLinkStatus::NoFunctionThunks)
