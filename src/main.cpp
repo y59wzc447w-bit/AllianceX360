@@ -1466,6 +1466,42 @@ static void UpdateGuestRuntimeStatus(){
  SetStatus(status);
 }
 
+// Keep guest CPU faults from terminating the dashboard's UI process.
+// The SEH boundary is intentionally isolated in a function with no C++
+// objects requiring stack unwinding (MSVC C2712 restriction).
+static void ExecuteGuestQuantum(PersistentGuestSession* guest){
+ if(!guest||guest->executionStopped)return;
+ constexpr uint32_t GuestSliceBudget=500;
+ alliance::runtime::ExecutionLoop loop(guest->scheduler,guest->memory,&guest->linker);
+ const auto quantum=loop.runQuantum(GuestSliceBudget);
+ guest->executedInstructions+=quantum.instructions;
+ switch(quantum.stop){
+  case alliance::runtime::ExecutionStop::QuantumComplete:
+  case alliance::runtime::ExecutionStop::ThreadYielded:
+  case alliance::runtime::ExecutionStop::ThreadBlocked:
+  case alliance::runtime::ExecutionStop::ThreadSuspended: break;
+  case alliance::runtime::ExecutionStop::NoRunnableThread:
+   guest->stopReason=L"Guest scheduler has no runnable thread.";guest->executionStopped=true;break;
+  case alliance::runtime::ExecutionStop::ThreadTerminated:
+   guest->stopReason=L"Guest thread terminated.";guest->executionStopped=true;break;
+  case alliance::runtime::ExecutionStop::MemoryFault:
+   guest->stopReason=L"Guest stopped on PPC memory fault.";guest->executionStopped=true;break;
+  case alliance::runtime::ExecutionStop::UnsupportedInstruction:
+   guest->stopReason=L"Guest stopped on unsupported PPC instruction.";guest->executionStopped=true;break;
+  case alliance::runtime::ExecutionStop::ImportNotImplemented:
+   guest->stopReason=L"Guest stopped at an unimplemented Xbox import.";guest->executionStopped=true;break;
+ }
+}
+static DWORD RunGuestQuantumGuarded(PersistentGuestSession* guest){
+#if defined(_MSC_VER)
+ __try { ExecuteGuestQuantum(guest); return 0; }
+ __except(EXCEPTION_EXECUTE_HANDLER) { return GetExceptionCode(); }
+#else
+ try { ExecuteGuestQuantum(guest); return 0; }
+ catch(...) { return 0xE06D7363u; }
+#endif
+}
+
 
 static bool InspectXex(const std::filesystem::path& p,std::wstring& report){
  std::ifstream in(p,std::ios::binary);if(!in){report=L"Cannot open XEX file.";return false;}
@@ -1761,29 +1797,22 @@ case WM_TIMER:
   PollGuideButton(h);
   // Drive the retained guest through the scheduler-owned execution loop.
   if(gGuestSession&&!gGuestSession->executionStopped){
-   auto& guest=*gGuestSession;
-   constexpr uint32_t GuestSliceBudget=500;
-   alliance::runtime::ExecutionLoop loop(guest.scheduler,guest.memory,&guest.linker);
-   const auto quantum=loop.runQuantum(GuestSliceBudget);
-   guest.executedInstructions+=quantum.instructions;
-   switch(quantum.stop){
-    case alliance::runtime::ExecutionStop::QuantumComplete:
-    case alliance::runtime::ExecutionStop::ThreadYielded:
-    case alliance::runtime::ExecutionStop::ThreadBlocked:
-    case alliance::runtime::ExecutionStop::ThreadSuspended:
-     break;
-    case alliance::runtime::ExecutionStop::NoRunnableThread:
-     guest.stopReason=L"Guest scheduler has no runnable thread.";guest.executionStopped=true;break;
-    case alliance::runtime::ExecutionStop::ThreadTerminated:
-     guest.stopReason=L"Guest thread terminated.";guest.executionStopped=true;break;
-    case alliance::runtime::ExecutionStop::MemoryFault:
-     guest.stopReason=L"Guest stopped on PPC memory fault.";guest.executionStopped=true;break;
-    case alliance::runtime::ExecutionStop::UnsupportedInstruction:
-     guest.stopReason=L"Guest stopped on unsupported PPC instruction.";guest.executionStopped=true;break;
-    case alliance::runtime::ExecutionStop::ImportNotImplemented:
-     guest.stopReason=L"Guest stopped at an unimplemented Xbox import.";guest.executionStopped=true;break;
+   const DWORD fault=RunGuestQuantumGuarded(gGuestSession.get());
+   if(fault){
+    auto& guest=*gGuestSession;
+    const auto*thread=guest.scheduler.thread(guest.threadId);
+    const uint32_t pc=thread?thread->context.pc:guest.result.entryPoint;
+    wchar_t detail[256]{};
+    wsprintfW(detail,L"Guest CPU exception 0x%08X at PPC PC 0x%08X after %llu instructions.",
+      fault,pc,(unsigned long long)guest.executedInstructions);
+    guest.stopReason=detail;
+    guest.executionStopped=true;
+    OutputDebugStringW(detail);
+    OutputDebugStringW(L"\\n");
+    SetStatus(L"GUEST STOPPED · CPU exception captured; dashboard remains active.");
+   }else if(gGuestSession->executionStopped){
+    SetStatus(gGuestSession->stopReason.c_str());
    }
-   if(guest.executionStopped)SetStatus(guest.stopReason.c_str());
   }
   UpdateGuestRuntimeStatus();
   DWORD now=GetTickCount();if(now-gControllerLastPoll<45)return 0;gControllerLastPoll=now;
