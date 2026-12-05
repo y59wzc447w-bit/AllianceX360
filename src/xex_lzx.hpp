@@ -753,4 +753,44 @@ inline bool DecodeLzxCompressedSymbol(
 }
 
 
+// Decode a complete VERBATIM/ALIGNED compressed block using already parsed
+// code trees. Tokens are bounded to the declared block output length; all
+// mutable decoder state is committed only if the entire block succeeds.
+inline bool DecodeLzxCompressedBlock(
+    const LzxBlockHeader& blockHeader,
+    const LzxCompressedBlockTrees& trees, uint32_t windowBits,
+    LzxBitReader& reader, LzxHistoryWindow& history,
+    LzxRecentOffsets& recent, std::vector<uint8_t>& output,
+    size_t outputLimit) {
+  if ((blockHeader.type != 1 && blockHeader.type != 2) ||
+      blockHeader.length == 0 || !history.valid())
+    return false;
+  const size_t startProduced = history.produced();
+  if (blockHeader.length > outputLimit - std::min(outputLimit, startProduced) ||
+      blockHeader.length > output.max_size() - output.size())
+    return false;
+  const size_t blockEnd = startProduced + blockHeader.length;
+  const auto savedReader = reader.checkpoint();
+  LzxHistoryWindow stagedHistory = history;
+  LzxRecentOffsets stagedRecent = recent;
+  std::vector<uint8_t> stagedOutput = output;
+  while (stagedHistory.produced() < blockEnd) {
+    const size_t before = stagedHistory.produced();
+    if (!DecodeLzxCompressedSymbol(
+            trees.mainTree, trees.lengthTree, trees.alignedTree, windowBits,
+            blockHeader.type, reader, stagedHistory, stagedRecent,
+            stagedOutput, blockEnd) ||
+        stagedHistory.produced() <= before ||
+        stagedHistory.produced() > blockEnd) {
+      reader.restore(savedReader);
+      return false;
+    }
+  }
+  history = std::move(stagedHistory);
+  recent = stagedRecent;
+  output.swap(stagedOutput);
+  return true;
+}
+
+
 }  // namespace alliance::runtime
