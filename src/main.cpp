@@ -1621,26 +1621,31 @@ case WM_TIMER:
  if(w==1){double target=double(gCarouselIndex);double delta=target-gCarouselPosition;if(std::abs(delta)<0.015){gCarouselPosition=target;gCarouselAnimating=false;KillTimer(h,1);}else gCarouselPosition+=delta*0.24;InvalidateRect(h,nullptr,FALSE);return 0;}
  if(w==2){
   PollGuideButton(h);
-  // Execute a bounded PPC slice on each UI timer tick, keeping the dashboard responsive.
+  // Drive the retained guest through the scheduler-owned execution loop.
   if(gGuestSession&&!gGuestSession->executionStopped){
    auto& guest=*gGuestSession;
-   auto* thread=guest.scheduler.thread(guest.threadId);
-   if(thread&&thread->state==alliance::kernel::ThreadState::Running){
-    alliance::runtime::PpcCore cpu;
-    constexpr uint32_t GuestSliceBudget=500;
-    for(uint32_t slice=0;slice<GuestSliceBudget;++slice){
-     auto dispatch=guest.linker.dispatch(thread->context.pc,thread->context,guest.memory);
-     if(dispatch==alliance::runtime::ImportDispatchStatus::Handled){++guest.executedInstructions;continue;}
-     if(dispatch==alliance::runtime::ImportDispatchStatus::NotImplemented){guest.stopReason=L"Guest stopped at an unimplemented Xbox import.";guest.executionStopped=true;break;}
-     auto step=cpu.step(thread->context,guest.memory);
-     if(step.status==alliance::runtime::CpuStatus::MemoryFault){guest.stopReason=L"Guest stopped on PPC memory fault.";guest.executionStopped=true;break;}
-     if(step.status==alliance::runtime::CpuStatus::UnsupportedInstruction){guest.stopReason=L"Guest stopped on unsupported PPC instruction.";guest.executionStopped=true;break;}
-     ++guest.executedInstructions;
-    }
-    if(guest.executionStopped)SetStatus(guest.stopReason.c_str());
-   }else if(thread&&thread->state!=alliance::kernel::ThreadState::Terminated){
-    guest.stopReason=L"Guest thread is not runnable.";guest.executionStopped=true;SetStatus(guest.stopReason.c_str());
+   constexpr uint32_t GuestSliceBudget=500;
+   alliance::runtime::ExecutionLoop loop(guest.scheduler,guest.memory,&guest.linker);
+   const auto quantum=loop.runQuantum(GuestSliceBudget);
+   guest.executedInstructions+=quantum.instructions;
+   switch(quantum.stop){
+    case alliance::runtime::ExecutionStop::QuantumComplete:
+    case alliance::runtime::ExecutionStop::ThreadYielded:
+    case alliance::runtime::ExecutionStop::ThreadBlocked:
+    case alliance::runtime::ExecutionStop::ThreadSuspended:
+     break;
+    case alliance::runtime::ExecutionStop::NoRunnableThread:
+     guest.stopReason=L"Guest scheduler has no runnable thread.";guest.executionStopped=true;break;
+    case alliance::runtime::ExecutionStop::ThreadTerminated:
+     guest.stopReason=L"Guest thread terminated.";guest.executionStopped=true;break;
+    case alliance::runtime::ExecutionStop::MemoryFault:
+     guest.stopReason=L"Guest stopped on PPC memory fault.";guest.executionStopped=true;break;
+    case alliance::runtime::ExecutionStop::UnsupportedInstruction:
+     guest.stopReason=L"Guest stopped on unsupported PPC instruction.";guest.executionStopped=true;break;
+    case alliance::runtime::ExecutionStop::ImportNotImplemented:
+     guest.stopReason=L"Guest stopped at an unimplemented Xbox import.";guest.executionStopped=true;break;
    }
+   if(guest.executionStopped)SetStatus(guest.stopReason.c_str());
   }
   DWORD now=GetTickCount();if(now-gControllerLastPoll<45)return 0;gControllerLastPoll=now;
   XINPUT_STATE state{};DWORD found=DWORD(-1);
