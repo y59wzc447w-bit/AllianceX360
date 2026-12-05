@@ -9,11 +9,14 @@ namespace alliance::runtime {
 
 // Format metadata is parsed separately from cryptographic policy. In particular,
 // encryptionType != 0 is a signal that encrypted content exists, not a cipher ID.
+struct XexBasicBlockInfo { uint32_t dataSize = 0; uint32_t zeroSize = 0; };
+
 struct XexEncryptionMetadata {
   uint32_t encryptionType = 0;
   uint32_t compressionType = 0;
   uint64_t encryptedRegionOffset = 0;
   uint64_t encryptedRegionSize = 0;
+  std::vector<XexBasicBlockInfo> basicBlocks;
   bool regionBoundsValidated = false;
 
   bool encrypted() const noexcept { return encryptionType != 0; }
