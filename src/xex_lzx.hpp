@@ -178,4 +178,58 @@ inline bool DecodeFirstLzxUncompressedBlock(
   return true;
 }
 
+// Canonical Huffman primitive for LZX code-length alphabets.
+class LzxHuffmanTable {
+ public:
+  bool build(const std::vector<uint8_t>& lengths, uint32_t maxBits = 16) {
+    counts_.assign(maxBits + 1, 0);
+    firstCode_.assign(maxBits + 1, 0);
+    firstSymbol_.assign(maxBits + 1, 0);
+    symbols_.clear();
+    if (lengths.empty() || maxBits == 0 || maxBits > 32) return false;
+    uint32_t used = 0;
+    for (uint8_t len : lengths) {
+      if (len > maxBits) return false;
+      if (len) { ++counts_[len]; ++used; }
+    }
+    if (!used) return false;
+    uint64_t code = 0;
+    uint32_t base = 0;
+    for (uint32_t bits = 1; bits <= maxBits; ++bits) {
+      code = (code + (bits > 1 ? counts_[bits - 1] : 0)) << 1;
+      if (code + counts_[bits] > (uint64_t(1) << bits)) return false;
+      firstCode_[bits] = static_cast<uint32_t>(code);
+      firstSymbol_[bits] = base;
+      base += counts_[bits];
+    }
+    symbols_.reserve(used);
+    for (uint32_t bits = 1; bits <= maxBits; ++bits)
+      for (uint32_t sym = 0; sym < lengths.size(); ++sym)
+        if (lengths[sym] == bits) symbols_.push_back(sym);
+    maxBits_ = maxBits;
+    return symbols_.size() == used;
+  }
+
+  bool decode(LzxBitReader& reader, uint32_t& symbol) const {
+    if (symbols_.empty()) return false;
+    uint32_t code = 0;
+    for (uint32_t bits = 1; bits <= maxBits_; ++bits) {
+      uint32_t bit = 0;
+      if (!reader.readBits(1, bit)) return false;
+      code = (code << 1) | bit;
+      const uint32_t first = firstCode_[bits], count = counts_[bits];
+      if (code >= first && code - first < count) {
+        const uint64_t index = uint64_t(firstSymbol_[bits]) + code - first;
+        if (index >= symbols_.size()) return false;
+        symbol = symbols_[static_cast<size_t>(index)];
+        return true;
+      }
+    }
+    return false;
+  }
+ private:
+  uint32_t maxBits_ = 0;
+  std::vector<uint32_t> counts_, firstCode_, firstSymbol_, symbols_;
+};
+
 }  // namespace alliance::runtime
