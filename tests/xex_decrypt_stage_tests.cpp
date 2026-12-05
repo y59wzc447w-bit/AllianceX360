@@ -17,17 +17,17 @@ int main() {
   XexDecryptProvider provider=[](const XexEncryptionMetadata& meta,
       const std::vector<uint8_t>& source,std::vector<uint8_t>& plain) {
     assert(meta.encryptedRegionOffset==16 && meta.encryptedRegionSize==32);
-    plain.assign(source.begin()+16,source.begin()+48);
+    plain=source;
     return true;
   };
   auto ok=RunXexDecryptStage(m,input,provider,output);
-  assert(ok.status==XexDecryptStageStatus::Success && ok.outputBytes==32);
-  assert(output.size()==32 && output[0]==0xA5);
+  assert(ok.status==XexDecryptStageStatus::Success && ok.outputBytes==64);
+  assert(output.size()==64 && output[0]==0xA5);
 
   XexDecryptProvider failing=[](const auto&,const auto&,auto&){return false;};
   auto fail=RunXexDecryptStage(m,input,failing,output);
   assert(fail.status==XexDecryptStageStatus::DecryptFailed);
-  assert(output.size()==32); // transactional: prior output preserved
+  assert(output.size()==64); // transactional: prior output preserved
 
   m.regionBoundsValidated=false;
   assert(RunXexDecryptStage(m,input,provider,output).status==
