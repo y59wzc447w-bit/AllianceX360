@@ -1966,37 +1966,38 @@ if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);if(gPanelBrush)Delet
 // Last-resort crash breadcrumb. This does not pretend to recover from an access
 // violation; it records the exception so a silent process exit can be diagnosed.
 static LONG WINAPI AllianceUnhandledExceptionFilter(EXCEPTION_POINTERS* info){
- char line[768]{};
+ char line[1024]{};
  size_t used=0;
  const DWORD code=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionCode:0;
  const ULONG_PTR address=(info&&info->ExceptionRecord)?reinterpret_cast<ULONG_PTR>(info->ExceptionRecord->ExceptionAddress):0;
- auto append=[&](const char* format,auto... args){
-  if(used>=sizeof(line))return;
-  const int n=std::snprintf(line+used,sizeof(line)-used,format,args...);
-  if(n>0)used=std::min(sizeof(line)-1,used+static_cast<size_t>(n));
- };
- append("AllianceX360 fatal exception: code=0x%08lX address=0x%016llX\r\n",
-        static_cast<unsigned long>(code),static_cast<unsigned long long>(address));
- if(info&&info->ExceptionRecord&&info->ExceptionRecord->NumberParameters>=2){
-  append("Exception operation=%llu target=0x%016llX\r\n",
-         static_cast<unsigned long long>(info->ExceptionRecord->ExceptionInformation[0]),
-         static_cast<unsigned long long>(info->ExceptionRecord->ExceptionInformation[1]));
- }
- if(info&&info->ContextRecord){
+ int n=std::snprintf(line+used,sizeof(line)-used,
+   "AllianceX360 fatal exception: code=0x%08lX address=0x%016llX thread=%lu\\r\\n",
+   static_cast<unsigned long>(code),static_cast<unsigned long long>(address),
+   static_cast<unsigned long>(GetCurrentThreadId()));
+ if(n>0)used=std::min<size_t>(static_cast<size_t>(n),sizeof(line)-1);
+ if(info&&info->ContextRecord&&used<sizeof(line)-1){
   const CONTEXT& c=*info->ContextRecord;
 #if defined(_M_X64) || defined(__x86_64__)
-  append("RIP=0x%016llX RSP=0x%016llX RBP=0x%016llX\r\n",
+  n=std::snprintf(line+used,sizeof(line)-used,
+    "RIP=0x%016llX RSP=0x%016llX RBP=0x%016llX\\r\\n",
     static_cast<unsigned long long>(c.Rip),static_cast<unsigned long long>(c.Rsp),static_cast<unsigned long long>(c.Rbp));
-  append("RAX=0x%016llX RBX=0x%016llX RCX=0x%016llX RDX=0x%016llX\r\n",
+  if(n>0)used+=std::min<size_t>(static_cast<size_t>(n),sizeof(line)-used-1);
+  n=std::snprintf(line+used,sizeof(line)-used,
+    "RAX=0x%016llX RBX=0x%016llX RCX=0x%016llX RDX=0x%016llX\\r\\n",
     static_cast<unsigned long long>(c.Rax),static_cast<unsigned long long>(c.Rbx),
     static_cast<unsigned long long>(c.Rcx),static_cast<unsigned long long>(c.Rdx));
-  append("RSI=0x%016llX RDI=0x%016llX R8=0x%016llX R9=0x%016llX\r\n",
-    static_cast<unsigned long long>(c.Rsi),static_cast<unsigned long long>(c.Rdi),
-    static_cast<unsigned long long>(c.R8),static_cast<unsigned long long>(c.R9));
+  if(n>0)used+=std::min<size_t>(static_cast<size_t>(n),sizeof(line)-used-1);
 #else
-  append("EIP=0x%08lX ESP=0x%08lX EBP=0x%08lX\r\n",
+  n=std::snprintf(line+used,sizeof(line)-used,"EIP=0x%08lX ESP=0x%08lX EBP=0x%08lX\\r\\n",
     static_cast<unsigned long>(c.Eip),static_cast<unsigned long>(c.Esp),static_cast<unsigned long>(c.Ebp));
+  if(n>0)used+=std::min<size_t>(static_cast<size_t>(n),sizeof(line)-used-1);
 #endif
+  if(info->ExceptionRecord&&info->ExceptionRecord->NumberParameters>=2&&used<sizeof(line)-1){
+   n=std::snprintf(line+used,sizeof(line)-used,"ExceptionInfo[0]=0x%016llX ExceptionInfo[1]=0x%016llX\\r\\n",
+     static_cast<unsigned long long>(info->ExceptionRecord->ExceptionInformation[0]),
+     static_cast<unsigned long long>(info->ExceptionRecord->ExceptionInformation[1]));
+   if(n>0)used+=std::min<size_t>(static_cast<size_t>(n),sizeof(line)-used-1);
+  }
  }
  HANDLE file=CreateFileA("AllianceX360-crash.log",FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
  if(file!=INVALID_HANDLE_VALUE){DWORD written=0;WriteFile(file,line,static_cast<DWORD>(used),&written,nullptr);CloseHandle(file);}
