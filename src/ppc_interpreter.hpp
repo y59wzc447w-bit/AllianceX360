@@ -207,6 +207,22 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
         const uint32_t rA = ra;
         result = s.gpr[rs] | s.gpr[rb];
         s.gpr[rA] = result;
+      } else if (xo == 28) { // and rA,rS,rB
+        const uint32_t rs = rt, rA = ra;
+        result = s.gpr[rs] & s.gpr[rb];
+        s.gpr[rA] = result;
+      } else if (xo == 60) { // andc rA,rS,rB
+        const uint32_t rs = rt, rA = ra;
+        result = s.gpr[rs] & ~s.gpr[rb];
+        s.gpr[rA] = result;
+      } else if (xo == 316) { // xor rA,rS,rB
+        const uint32_t rs = rt, rA = ra;
+        result = s.gpr[rs] ^ s.gpr[rb];
+        s.gpr[rA] = result;
+      } else if (xo == 284) { // eqv rA,rS,rB
+        const uint32_t rs = rt, rA = ra;
+        result = ~(s.gpr[rs] ^ s.gpr[rb]);
+        s.gpr[rA] = result;
       } else if (xo == 266) { // add rD,rA,rB
         result = s.gpr[ra] + s.gpr[rb];
         s.gpr[rt] = result;
