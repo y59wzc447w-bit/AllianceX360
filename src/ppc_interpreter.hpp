@@ -200,6 +200,10 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
         s.gpr[rA] = s.gpr[rs] | s.gpr[rb];
       } else if (xo == 266) { // add rD,rA,rB
         s.gpr[rt] = s.gpr[ra] + s.gpr[rb];
+      } else if (xo == 40) { // subf rD,rA,rB: rB-rA
+        s.gpr[rt] = s.gpr[rb] - s.gpr[ra];
+      } else if (xo == 104) { // neg rD,rA
+        s.gpr[rt] = 0u - s.gpr[ra];
       } else {
         return StepStatus::UnsupportedInstruction;
       }
