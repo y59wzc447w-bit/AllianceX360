@@ -116,6 +116,8 @@ if(BUILD_TESTING)
 
   add_executable(AllianceX360XexEncryptedNormalPipelineTests tests/xex_encrypted_normal_pipeline_tests.cpp)
   target_compile_features(AllianceX360XexEncryptedNormalPipelineTests PRIVATE cxx_std_20)
+  target_include_directories(AllianceX360XexEncryptedNormalPipelineTests PRIVATE src)
+  target_link_libraries(AllianceX360XexEncryptedNormalPipelineTests PRIVATE AllianceX360Lzx)
   add_test(NAME AllianceX360.XexEncryptedNormalPipeline COMMAND AllianceX360XexEncryptedNormalPipelineTests)
 
   add_executable(AllianceX360XexDecryptStageTests tests/xex_decrypt_stage_tests.cpp)
