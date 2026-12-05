@@ -35,8 +35,10 @@ struct XexDecryptStageResult {
 };
 
 // The caller owns XEX-specific key acquisition, page/cipher semantics, and
-// authentication/integrity policy. The callback must decrypt exactly the
-// validated region and must not mutate input. Output is committed only on true.
+// authentication/integrity policy. The callback receives the full XEX file and
+// must return a same-sized copy with only the validated encrypted region
+// transformed. Keeping offsets stable lets later stages safely extract the
+// decrypted container without losing headers or security metadata.
 using XexDecryptProvider = std::function<bool(
     const XexEncryptionMetadata&, const std::vector<uint8_t>& input,
     std::vector<uint8_t>& plaintext)>;
@@ -63,7 +65,7 @@ inline XexDecryptStageResult RunXexDecryptStage(
   } catch (...) {
     return {XexDecryptStageStatus::DecryptFailed, 0};
   }
-  if (staged.empty())
+  if (staged.size() != input.size())
     return {XexDecryptStageStatus::OutputRejected, 0};
   const size_t bytes = staged.size();
   output.swap(staged);
