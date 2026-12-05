@@ -10,6 +10,38 @@ int main() {
   assert(key.parseHex("00000000000000000000000000000000"));
   auto provider = MakeXexAesCbcProvider(key);
 
+  // AES-128-ECB known-answer test (NIST SP 800-38A).
+  const std::array<uint8_t,16> ecbKey{
+    0x2b,0x7e,0x15,0x16,0x28,0xae,0xd2,0xa6,
+    0xab,0xf7,0x15,0x88,0x09,0xcf,0x4f,0x3c
+  };
+  const std::array<uint8_t,16> ecbCipher{
+    0x3a,0xd7,0x7b,0xb4,0x0d,0x7a,0x36,0x60,
+    0xa8,0x9e,0xca,0xf3,0x24,0x66,0xef,0x97
+  };
+  const std::array<uint8_t,16> ecbPlain{
+    0x6b,0xc1,0xbe,0xe2,0x2e,0x40,0x9f,0x96,
+    0xe9,0x3d,0x7e,0x11,0x73,0x93,0x17,0x2a
+  };
+  std::vector<uint8_t> ecbOutput;
+  assert(alliance::crypto::Aes128Ecb::decrypt(ecbCipher.data(),16,ecbKey,ecbOutput));
+  assert(ecbOutput.size()==16);
+  assert(std::equal(ecbOutput.begin(),ecbOutput.end(),ecbPlain.begin()));
+
+  // XEX2 Devkit wrapping key is 16 zero bytes. AES-128-ECB decrypting
+  // AES_0(0^128) must recover the all-zero per-image key.
+  const std::array<uint8_t,16> wrappedZeroImageKey{
+    0x66,0xe9,0x4b,0xd4,0xef,0x8a,0x2c,0x3b,
+    0x88,0x4c,0xfa,0x59,0xca,0x34,0x2b,0x2e
+  };
+  alliance::crypto::XexImageKey unwrappedDevkitKey;
+  assert(UnwrapXex2DevkitImageKey(wrappedZeroImageKey,unwrappedDevkitKey));
+  assert(unwrappedDevkitKey.valid());
+  assert(std::all_of(unwrappedDevkitKey.get()->begin(),
+                     unwrappedDevkitKey.get()->end(),
+                     [](uint8_t b){return b==0;}));
+
+
   // AES-128-CBC with a zero key and zero IV: decrypting E_K(0^128)
   // must produce one all-zero plaintext block.
   const std::array<uint8_t,16> cipher{
