@@ -1600,32 +1600,27 @@ static void Launch(){
    report+=L"Safety: no key guessing, console-key derivation, or treating encrypted bytes as a PE image is attempted.\\n";
  }
  if(result.status==alliance::runtime::BootStatus::Started){
-  wchar_t line[160]{};
-  wsprintfW(line,L"Entry point: 0x%08X\nGuest image: 0x%08X (%u bytes)\nImport thunks linked: %u\n",result.entryPoint,result.imageBase,result.imageSize,result.linkedThunks);
+  wchar_t line[192]{};
+  wsprintfW(line,L"Entry point: 0x%08X\nGuest image: 0x%08X (%u bytes)\nImport thunks linked: %u\n",
+    result.entryPoint,result.imageBase,result.imageSize,result.linkedThunks);
   report+=line;
   auto*thread=session.scheduler.thread(result.threadId);
-  alliance::runtime::PpcCore cpu;
-  constexpr uint32_t DiagnosticInstructionBudget=20000;
-  uint32_t executed=0;std::wstring stop=L"Diagnostic budget exhausted; retained guest thread is ready for timer-driven execution.";
   if(thread){
+   // Do not execute a separate diagnostic loop here. The retained scheduler
+   // owns the initial context and the WM_TIMER quantum loop is the sole runner.
    thread->state=alliance::kernel::ThreadState::Ready;
-   auto*current=session.scheduler.schedule();
-   if(current){
-    for(;executed<DiagnosticInstructionBudget;++executed){
-     const uint32_t pc=current->context.pc;
-     auto dispatch=session.linker.dispatch(pc,current->context,session.memory);
-     if(dispatch==alliance::runtime::ImportDispatchStatus::Handled)continue;
-     if(dispatch==alliance::runtime::ImportDispatchStatus::NotImplemented){stop=L"Stopped at an unimplemented Xbox import thunk.";break;}
-     auto step=cpu.step(current->context,session.memory);
-     if(step.status==alliance::runtime::CpuStatus::MemoryFault){stop=L"Stopped: guest memory fault while fetching/executing PPC instruction.";break;}
-     if(step.status==alliance::runtime::CpuStatus::UnsupportedInstruction){stop=L"Stopped: unsupported PowerPC instruction.";break;}
-    }
-   }else stop=L"Scheduler had no runnable guest thread.";
-  }else stop=L"Created guest thread could not be retrieved.";
-  session.executedInstructions=executed;
-  report+=L"Diagnostic PPC steps: "+std::to_wstring(executed)+L"\nStop reason: "+stop+L"\n\n";
-  report+=L"Guest memory, scheduler, and thread context are retained in the active session after this bounded diagnostic. The UI does not yet resume execution on a frame/timer loop; retail Dashboard/game compatibility is not claimed.";
+   session.executionStopped=false;
+   session.executedInstructions=0;
+   report+=L"Entry point was installed in the new PPC thread context.\n";
+   report+=L"Execution hand-off: scheduler-driven 500-instruction slices on the dashboard timer.\n";
+  }else{
+   session.executionStopped=true;
+   session.stopReason=L"Boot succeeded but the scheduler thread context is missing.";
+   report+=session.stopReason+L"\n";
+  }
+  report+=L"Compatibility remains partial: unsupported PPC instructions/imports and absent Xbox kernel/GPU/audio services can stop execution.";
  }else{
+  session.executionStopped=true;
   report+=L"\nThe pipeline stopped before guest CPU execution. This status narrows the blocker; it does not imply the XEX is corrupt.";
  }
  MessageBoxW(GetActiveWindow(),report.c_str(),L"AllianceX360 guest launch diagnostic",MB_ICONINFORMATION);
