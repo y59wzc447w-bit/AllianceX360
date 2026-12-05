@@ -194,19 +194,33 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
     }
     case 31: { // extended opcodes: nop-like OR and basic add
       const uint32_t xo = (insn >> 1) & 0x3ffu;
+      auto recordCr0 = [&](uint32_t value) {
+        const int32_t signedValue = static_cast<int32_t>(value);
+        uint32_t nibble = signedValue < 0 ? 8u : (signedValue > 0 ? 4u : 2u);
+        if (s.xer & 0x80000000u) nibble |= 1u; // XER[SO]
+        s.cr = (s.cr & 0x0fffffffu) | (nibble << 28);
+      };
+      uint32_t result = 0;
+      bool writesResult = true;
       if (xo == 444) { // or rA,rS,rB (fields differ from D-form)
         const uint32_t rs = rt;
         const uint32_t rA = ra;
-        s.gpr[rA] = s.gpr[rs] | s.gpr[rb];
+        result = s.gpr[rs] | s.gpr[rb];
+        s.gpr[rA] = result;
       } else if (xo == 266) { // add rD,rA,rB
-        s.gpr[rt] = s.gpr[ra] + s.gpr[rb];
+        result = s.gpr[ra] + s.gpr[rb];
+        s.gpr[rt] = result;
       } else if (xo == 40) { // subf rD,rA,rB: rB-rA
-        s.gpr[rt] = s.gpr[rb] - s.gpr[ra];
+        result = s.gpr[rb] - s.gpr[ra];
+        s.gpr[rt] = result;
       } else if (xo == 104) { // neg rD,rA
-        s.gpr[rt] = 0u - s.gpr[ra];
+        result = 0u - s.gpr[ra];
+        s.gpr[rt] = result;
       } else {
+        writesResult = false;
         return StepStatus::UnsupportedInstruction;
       }
+      if (writesResult && (insn & 1u)) recordCr0(result);
       break;
     }
     default:
