@@ -27,6 +27,7 @@
 #include "xex_security.hpp"
 #include "xex_loader.hpp"
 #include "xex_decrypt_pipeline.hpp"
+#include "xex_aes_provider.hpp"
 #include "xex_image.hpp"
 #include "xex2_header.hpp"
 #if defined(ALLIANCE_HAS_GAMEINPUT)
@@ -1729,13 +1730,26 @@ static void Launch(){
  gGuestStatusLastUpdate=0;
  gGuestSession->title=path;
  auto& session=*gGuestSession;
+ // Optional caller-supplied, already-unwrapped 128-bit XEX image/session key.
+ // The value is read only for this launch, never logged, and wiped immediately.
+ char imageKeyHex[33]{};
+ const DWORD keyLength=GetEnvironmentVariableA("ALLIANCE_XEX_IMAGE_KEY",imageKeyHex,
+                                               static_cast<DWORD>(sizeof(imageKeyHex)));
+ alliance::crypto::XexImageKey imageKey;
+ const bool hasImageKey=keyLength==32&&imageKey.parseHex(std::string_view(imageKeyHex,32));
+ SecureZeroMemory(imageKeyHex,sizeof(imageKeyHex));
+ alliance::runtime::XexDecryptProvider decryptProvider;
+ if(hasImageKey)decryptProvider=alliance::runtime::MakeXexAesCbcProvider(imageKey);
  std::wstring report=L"AllianceX360 guest launch diagnostic\n\nFile: "+path.filename().wstring()+L"\n";
- auto result=session.boot.boot(path,session.memory,session.scheduler,session.exports,session.linker);
+ report+=hasImageKey?L"XEX image key: external key supplied (value hidden)\n":
+                      L"XEX image key: not configured; encrypted titles will fail closed\n";
+ auto result=session.boot.boot(path,session.memory,session.scheduler,session.exports,
+                               session.linker,16,decryptProvider);
  session.result=result;
  session.threadId=result.threadId;
  auto statusName=[](alliance::runtime::BootStatus s)->const wchar_t*{
   using S=alliance::runtime::BootStatus;
-  switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (unspecified extractor error)";case S::UnsupportedEncryption:return L"XEX encryption is unsupported (requires valid console-derived key material)";case S::UnsupportedCompression:return L"XEX Normal/LZX compression is unsupported";case S::MalformedCompression:return L"XEX Basic compression block table is malformed";case S::ExtractionIoError:return L"File I/O failed while extracting XEX";case S::ImageTooLarge:return L"XEX image exceeds the 256 MiB safety limit";case S::InvalidExtractedPe:return L"Extracted payload does not contain a valid PE image";case S::MappingFailed:return L"PE image mapping failed";case S::MappingInvalidImage:return L"Mapped PE layout is invalid";case S::MappingUnsupportedMachine:return L"PE machine is not supported (expected Xbox PPC)";case S::MappingRelocationInvalid:return L"PE relocation directory or relocation type is unsupported/malformed";case S::MappingBoundsError:return L"PE section/relocation exceeds validated image bounds";case S::MappingMemoryError:return L"Guest address-space allocation/write failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
+  switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (unspecified extractor error)";case S::UnsupportedEncryption:return L"XEX encryption could not be processed (missing key/provider or unsupported layout)";case S::UnsupportedCompression:return L"XEX Normal/LZX compression is unsupported";case S::MalformedCompression:return L"XEX Basic compression block table is malformed";case S::ExtractionIoError:return L"File I/O failed while extracting XEX";case S::ImageTooLarge:return L"XEX image exceeds the 256 MiB safety limit";case S::InvalidExtractedPe:return L"Extracted payload does not contain a valid PE image";case S::MappingFailed:return L"PE image mapping failed";case S::MappingInvalidImage:return L"Mapped PE layout is invalid";case S::MappingUnsupportedMachine:return L"PE machine is not supported (expected Xbox PPC)";case S::MappingRelocationInvalid:return L"PE relocation directory or relocation type is unsupported/malformed";case S::MappingBoundsError:return L"PE section/relocation exceeds validated image bounds";case S::MappingMemoryError:return L"Guest address-space allocation/write failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
  };
  report+=L"Boot pipeline: "+std::wstring(statusName(result.status))+L"\n";
  // Surface the exact container flags instead of collapsing every encrypted XEX
@@ -1749,8 +1763,8 @@ static void Launch(){
     container.metadata.imageSize,container.metadata.loadAddress);
   report+=formatLine;
   if(container.metadata.encryptionType!=0){
-   report+=L"Encrypted payload: boot accepts an injected XEX decrypt provider, but this UI launch has no provider configured.\\n";
-   report+=L"Next requirement: supply authentic key material and format-correct page decryption/integrity semantics before decompression and PE mapping.\\n";
+   report+=hasImageKey?L"Encrypted payload: external image key provider enabled; CBC decrypt and page-hash validation attempted.\\n":L"Encrypted payload: set ALLIANCE_XEX_IMAGE_KEY to a 32-character hex image/session key to enable decryption.\\n";
+   report+=L"The environment value must be the already-unwrapped per-image key; console master-key unwrapping is intentionally not embedded.\\n";
    report+=L"Safety: no key guessing, console-key derivation, or treating ciphertext as a PE image is attempted.\\n";
   }
  }
