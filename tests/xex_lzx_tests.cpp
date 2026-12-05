@@ -100,5 +100,17 @@ int main() {
   assert(failedHeader.type == 0 && failedHeader.length == 0);
   assert(truncatedAlignedReader.byteOffset() == initialOffset);
 
+  // Back-reference copying is overlap-safe: distance 1 repeats the byte.
+  alliance::runtime::LzxHistoryWindow history(15);
+  assert(history.valid() && history.capacity() == 32768);
+  assert(history.appendLiteral('A', 16));
+  std::vector<uint8_t> expanded{'A'};
+  assert(history.copyMatch(1, 5, 16, expanded));
+  assert(expanded.size() == 6);
+  for (uint8_t byte : expanded) assert(byte == 'A');
+  assert(!history.copyMatch(0, 1, 16, expanded));
+  assert(!history.copyMatch(7, 1, 16, expanded));
+  assert(!history.copyMatch(1, 20, 16, expanded));
+
   return 0;
 }
