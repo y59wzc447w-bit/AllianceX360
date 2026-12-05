@@ -592,6 +592,11 @@ class LzxRecentOffsets {
   uint32_t r0() const { return offsets_[0]; }
   uint32_t r1() const { return offsets_[1]; }
   uint32_t r2() const { return offsets_[2]; }
+  bool set(uint32_t r0, uint32_t r1, uint32_t r2) {
+    if (!r0 || !r1 || !r2) return false;
+    offsets_ = {{r0, r1, r2}};
+    return true;
+  }
 
   bool resolve(uint32_t slot, uint32_t regularDistance, uint32_t& distance) {
     distance = 0;
@@ -831,11 +836,9 @@ inline bool DecodeLzxStreamPayload(
       reader.alignToWord();
       uint32_t r0 = 0, r1 = 0, r2 = 0;
       if (!reader.readAlignedDword(r0) || !reader.readAlignedDword(r1) ||
-          !reader.readAlignedDword(r2) || r0 == 0 || r1 == 0 || r2 == 0)
+          !reader.readAlignedDword(r2) || !recent.set(r0, r1, r2))
         return false;
-      // Recent-offset registers are intentionally not externally mutable yet;
-      // raw block data itself does not use them, and subsequent compressed
-      // blocks receive their stream-initialized/default state until setter API.
+      // Raw blocks carry the recent-offset registers for following blocks.
       std::vector<uint8_t> raw;
       if (!reader.readAlignedBytes(header.length, raw)) return false;
       for (uint8_t byte : raw)
