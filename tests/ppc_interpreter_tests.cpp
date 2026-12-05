@@ -101,7 +101,7 @@ int main() {
   // rlwimi inserts only the selected rotated bits and preserves the rest.
   s.pc=0x1000; s.gpr[1]=0x12345678u; s.gpr[2]=0xaabbccddu; s.cr=0x12345678u;
   mem[0x1000]=(20u<<26)|(1u<<21)|(2u<<16)|(8u<<11)|(8u<<6)|(15u<<1);
-  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[2]==0xaa76ccddu && s.cr==0x12345678u);
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[2]==0xaa56ccddu && s.cr==0x12345678u);
   // rlwnm uses the low five bits of RB as the rotate count.
   s.pc=0x1000; s.gpr[3]=0x12345678u; s.gpr[4]=0; s.gpr[5]=4; s.xer=0; s.cr=0x01234567u;
   mem[0x1000]=(23u<<26)|(3u<<21)|(4u<<16)|(5u<<11)|(0u<<6)|(7u<<1)|1u;
@@ -113,7 +113,7 @@ int main() {
   assert(Step(s,read,write)==StepStatus::Ok && s.gpr[7]==0x12345687u);
   s.pc=0x1000;
   mem[0x1000]=(27u<<26)|(6u<<21)|(8u<<16)|0x00ffu;
-  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[8]==0xedc95678u);
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[8]==0x12cb5678u);
   assert(s.cr==0x87654321u && s.xer==0x20000000u);
   return 0;
 }
