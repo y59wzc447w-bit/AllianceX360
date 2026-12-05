@@ -605,7 +605,7 @@ public:
 };
 }
 
-enum { ID_MODE_BLADES=101, ID_MODE_NXE=102, ID_MODE_METRO=103, ID_ADD=104, ID_LAUNCH=105, ID_LIST=106, ID_REMOVE=107, ID_RUNTIME=108, ID_RUNTIME_EXTRACT=109, ID_SEARCH=110, ID_SORT=111, ID_REFRESH=112 };
+enum { ID_MODE_BLADES=101, ID_MODE_NXE=102, ID_MODE_METRO=103, ID_ADD=104, ID_LAUNCH=105, ID_LIST=106, ID_REMOVE=107, ID_RUNTIME=108, ID_RUNTIME_EXTRACT=109, ID_SEARCH=110, ID_SORT=111, ID_REFRESH=112, ID_GUIDE=113 };
 static HWND gList=nullptr,gStatus=nullptr,gDetails=nullptr,gSearch=nullptr,gSort=nullptr;
 static HACCEL gAccelerators=nullptr;
 static HBRUSH gPanelBrush=nullptr,gEditBrush=nullptr;
@@ -661,6 +661,7 @@ static void LayoutDashboard(HWND h){
  int x=margin;
  for(int id:{ID_MODE_BLADES,ID_MODE_NXE,ID_MODE_METRO}){HWND c=GetDlgItem(h,id);if(c){SetWindowPos(c,nullptr,x,top,modeW,42,SWP_NOZORDER);x+=modeW+gap;}}
  if(HWND c=GetDlgItem(h,ID_RUNTIME))SetWindowPos(c,nullptr,w-margin-inspectW,top,inspectW,42,SWP_NOZORDER);
+ if(HWND c=GetDlgItem(h,ID_GUIDE))SetWindowPos(c,nullptr,w-margin-inspectW-150-gap,top,140,42,SWP_NOZORDER);
  if(gSearch)SetWindowPos(gSearch,nullptr,margin,378,std::max(180,usable-170),30,SWP_NOZORDER);
  if(gSort)SetWindowPos(gSort,nullptr,w-margin-160,378,160,30,SWP_NOZORDER);
  const int listTop=414;
@@ -1482,28 +1483,35 @@ static void ExportXexPe(const std::filesystem::path& source){
  MessageBoxW(GetActiveWindow(),L"PE image extracted and signature-checked. Xbox imports, relocations, PPC execution and console services are still required to run the game.",L"XEX PE extraction complete",MB_ICONINFORMATION);
 }
 
+static void ShowGuideQuickMenu(HWND owner){
+ HMENU menu=CreatePopupMenu();if(!menu){SetStatus(L"Guide menu unavailable: Win32 menu allocation failed.");return;}
+ AppendMenuW(menu,MF_STRING,201,L"My Games / Library");
+ AppendMenuW(menu,MF_STRING,202,L"Refresh game list");
+ AppendMenuW(menu,MF_STRING,203,L"Controller status");
+ AppendMenuW(menu,MF_STRING,204,L"Runtime capabilities");
+ AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+ AppendMenuW(menu,MF_STRING,205,L"Dashboard: NXE");
+ AppendMenuW(menu,MF_STRING,206,L"Dashboard: Blades");
+ AppendMenuW(menu,MF_STRING,207,L"Dashboard: Metro");
+ AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+ AppendMenuW(menu,MF_STRING,208,L"Close Guide");
+ RECT rc{};GetClientRect(owner,&rc);POINT pt{rc.right/2,rc.top+110};ClientToScreen(owner,&pt);SetForegroundWindow(owner);
+ UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON|TPM_NONOTIFY,pt.x,pt.y,0,owner,nullptr);DestroyMenu(menu);
+ switch(choice){
+  case 201:SetFocus(gList);SetStatus(L"Guide: game library focused.");break;
+  case 202:Refresh();UpdateSelectionInfo();SetStatus(L"Guide: library refreshed.");break;
+  case 203:SetStatus(gControllerIndex==DWORD(-1)?L"Controller status: no XInput pad detected.":L"Controller status: XInput pad connected; Guide system button uses GameInput when available.");break;
+  case 204:SetStatus(L"Runtime: dashboard shell, XEX inspection and limited PE extraction; retail Xbox boot/game compatibility is not implemented.");break;
+  case 205:Mode(L"NXE");break;
+  case 206:Mode(L"Blades");break;
+  case 207:Mode(L"Metro");break;
+  default:SetStatus(L"Guide menu closed.");break;
+ }
+}
 #if defined(ALLIANCE_HAS_GAMEINPUT)
 static AllianceGameInput* gGameInput=nullptr;
 static GameInput::v4::GameInputSystemButtons gPreviousSystemButtons=GameInput::v4::GameInputSystemButtonNone;
 static bool InitializeGuideInput(){return SUCCEEDED(GameInput::v4::GameInputCreate(&gGameInput));}
-static void ShowGuideQuickMenu(HWND owner){
- HMENU menu=CreatePopupMenu();if(!menu){SetStatus(L"Guide Quick Menu could not be created.");return;}
- AppendMenuW(menu,MF_STRING,1,L"Open game library");
- AppendMenuW(menu,MF_STRING,2,L"Refresh library");
- AppendMenuW(menu,MF_STRING,3,L"Controller status");
- AppendMenuW(menu,MF_STRING,4,L"Runtime capabilities");
- AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
- AppendMenuW(menu,MF_STRING,5,L"Close Quick Menu");
- POINT pt{};GetCursorPos(&pt);SetForegroundWindow(owner);
- UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON|TPM_NONOTIFY,pt.x,pt.y,0,owner,nullptr);DestroyMenu(menu);
- switch(choice){
-  case 1:SetFocus(gList);SetStatus(L"Guide Quick Menu: game library focused.");break;
-  case 2:Refresh();UpdateSelectionInfo();SetStatus(L"Guide Quick Menu: library refreshed.");break;
-  case 3:SetStatus(gControllerIndex==DWORD(-1)?L"Controller status: no XInput gamepad currently detected.":L"Controller status: XInput gamepad connected; Guide captured through GameInput v4.");break;
-  case 4:SetStatus(L"Runtime: dashboard + XEX inspection/PE extraction; native Xbox XEX execution is not implemented.");break;
-  default:SetStatus(L"Guide Quick Menu closed.");break;
- }
-}
 static void PollGuideButton(HWND owner){
  if(!gGameInput)return;
  AllianceGameInputReading* reading=nullptr;
@@ -1607,7 +1615,7 @@ case WM_CREATE:
  gFont=CreateFontW(17,0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  gTitle=CreateFontW(27,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  gPanelBrush=CreateSolidBrush(RGB(20,34,25));gEditBrush=CreateSolidBrush(RGB(24,38,31));SetTimer(h,2,50,nullptr);if(InitializeGuideInput())SetStatus(L"GameInput v4 ready: Xbox Guide opens Quick Menu.");else SetStatus(L"GameInput runtime unavailable: Guide Quick Menu disabled; XInput controls remain active.");
- {HWND b=CreateWindowW(L"BUTTON",L"XEX INSPECT",WS_CHILD|WS_VISIBLE,514,82,160,42,h,(HMENU)ID_RUNTIME,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Blades",WS_CHILD|WS_VISIBLE,24,82,150,42,h,(HMENU)ID_MODE_BLADES,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"NXE",WS_CHILD|WS_VISIBLE,184,82,150,42,h,(HMENU)ID_MODE_NXE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Metro",WS_CHILD|WS_VISIBLE,344,82,150,42,h,(HMENU)ID_MODE_METRO,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
+ {HWND b=CreateWindowW(L"BUTTON",L"XEX INSPECT",WS_CHILD|WS_VISIBLE,514,82,160,42,h,(HMENU)ID_RUNTIME,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Blades",WS_CHILD|WS_VISIBLE,24,82,150,42,h,(HMENU)ID_MODE_BLADES,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"NXE",WS_CHILD|WS_VISIBLE,184,82,150,42,h,(HMENU)ID_MODE_NXE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"Metro",WS_CHILD|WS_VISIBLE,344,82,150,42,h,(HMENU)ID_MODE_METRO,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"GUIDE",WS_CHILD|WS_VISIBLE,0,82,140,42,h,(HMENU)ID_GUIDE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
  gList=CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,24,145,650,300,h,(HMENU)ID_LIST,nullptr,nullptr);SendMessageW(gList,LB_SETITEMHEIGHT,0,42);
  {HWND b=CreateWindowW(L"BUTTON",L"+ ADD EXE / XEX",WS_CHILD|WS_VISIBLE,24,460,180,42,h,(HMENU)ID_ADD,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"▶ START GAME",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,214,460,180,42,h,(HMENU)ID_LAUNCH,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"REMOVE",WS_CHILD|WS_VISIBLE,404,460,150,42,h,(HMENU)ID_REMOVE,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);b=CreateWindowW(L"BUTTON",L"EXTRACT PE",WS_CHILD|WS_VISIBLE,564,460,140,42,h,(HMENU)ID_RUNTIME_EXTRACT,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)gFont,TRUE);}
  gDetails=CreateWindowW(L"STATIC",L"GAME DETAILS   Select a title to see its file information.",WS_CHILD|WS_VISIBLE|SS_LEFT,24,455,700,34,h,nullptr,nullptr,nullptr);
@@ -1615,7 +1623,7 @@ case WM_CREATE:
  gSort=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,534,132,160,180,h,(HMENU)ID_SORT,nullptr,nullptr);SendMessageW(gSort,CB_ADDSTRING,0,(LPARAM)L"Sort: Name");SendMessageW(gSort,CB_ADDSTRING,0,(LPARAM)L"Sort: File type");SendMessageW(gSort,CB_ADDSTRING,0,(LPARAM)L"Sort: Folder");SendMessageW(gSort,CB_SETCURSEL,0,0);
  gStatus=CreateWindowW(L"STATIC",L"READY · Add an XEX file to inspect it, or an EXE to open it in Windows.",WS_CHILD|WS_VISIBLE,24,555,700,34,h,nullptr,nullptr,nullptr);
  SendMessageW(gList,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gSearch,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gSort,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gDetails,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gStatus,WM_SETFONT,(WPARAM)gFont,TRUE);Load();LayoutDashboard(h);UpdateSelectionInfo();return 0;
-case WM_COMMAND:switch(LOWORD(w)){case ID_SEARCH:if(HIWORD(w)==EN_CHANGE){Refresh();UpdateSelectionInfo();}return 0;case ID_LIST:if(HIWORD(w)==LBN_DBLCLK)Launch();else if(HIWORD(w)==LBN_SELCHANGE)UpdateSelectionInfo();return 0;case ID_SORT:if(HIWORD(w)==CBN_SELCHANGE){Refresh();UpdateSelectionInfo();}return 0;case ID_RUNTIME:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok)AppendXexImportReport(gItems[n],report);MessageBoxW(h,report.c_str(),ok?L"XEX2 container inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}case ID_MODE_BLADES:Mode(L"Blades");return 0;case ID_MODE_NXE:Mode(L"NXE");return 0;case ID_MODE_METRO:Mode(L"Metro");return 0;case ID_ADD:BrowseAdd();return 0;case ID_LAUNCH:Launch();return 0;case ID_RUNTIME_EXTRACT:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}case ID_REFRESH:Refresh();UpdateSelectionInfo();SetStatus(L"Library refreshed.");return 0;case ID_REMOVE:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX){gItems.erase(gItems.begin()+n);Refresh();Save();UpdateSelectionInfo();SetStatus(L"Removed from library.");}else SetStatus(L"Select an item to remove.");return 0;}}return 0;
+case WM_COMMAND:switch(LOWORD(w)){case ID_SEARCH:if(HIWORD(w)==EN_CHANGE){Refresh();UpdateSelectionInfo();}return 0;case ID_LIST:if(HIWORD(w)==LBN_DBLCLK)Launch();else if(HIWORD(w)==LBN_SELCHANGE)UpdateSelectionInfo();return 0;case ID_SORT:if(HIWORD(w)==CBN_SELCHANGE){Refresh();UpdateSelectionInfo();}return 0;case ID_RUNTIME:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok)AppendXexImportReport(gItems[n],report);MessageBoxW(h,report.c_str(),ok?L"XEX2 container inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}case ID_MODE_BLADES:Mode(L"Blades");return 0;case ID_MODE_NXE:Mode(L"NXE");return 0;case ID_MODE_METRO:Mode(L"Metro");return 0;case ID_GUIDE:ShowGuideQuickMenu(h);return 0;case ID_ADD:BrowseAdd();return 0;case ID_LAUNCH:Launch();return 0;case ID_RUNTIME_EXTRACT:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}case ID_REFRESH:Refresh();UpdateSelectionInfo();SetStatus(L"Library refreshed.");return 0;case ID_REMOVE:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX){gItems.erase(gItems.begin()+n);Refresh();Save();UpdateSelectionInfo();SetStatus(L"Removed from library.");}else SetStatus(L"Select an item to remove.");return 0;}}return 0;
 case WM_SIZE:LayoutDashboard(h);InvalidateRect(h,nullptr,FALSE);return 0;
 case WM_TIMER:
  if(w==1){double target=double(gCarouselIndex);double delta=target-gCarouselPosition;if(std::abs(delta)<0.015){gCarouselPosition=target;gCarouselAnimating=false;KillTimer(h,1);}else gCarouselPosition+=delta*0.24;InvalidateRect(h,nullptr,FALSE);return 0;}
@@ -1722,6 +1730,7 @@ case WM_KEYDOWN:{
  if(w==VK_DELETE){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){gItems.erase(gItems.begin()+n);Refresh();Save();UpdateSelectionInfo();SetStatus(L"Removed from library.");}return 0;}
  if(w==VK_F1){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok){AppendXexMetadataReport(gItems[n],report);AppendXexImportReport(gItems[n],report);}MessageBoxW(h,report.c_str(),ok?L"XEX2 advanced analysis":L"XEX validation failed",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}
  if(w==VK_F2){size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}
+ if(w==VK_F10){ShowGuideQuickMenu(h);return 0;}
  if(w==VK_F5){Refresh();UpdateSelectionInfo();SetStatus(L"Library refreshed.");return 0;}
  if((GetKeyState(VK_CONTROL)&0x8000)&&w=='O'){BrowseAdd();return 0;}
  break;
@@ -1784,4 +1793,4 @@ case WM_DESTROY:KillTimer(h,1);KillTimer(h,2);Save();
 #endif
 if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);if(gPanelBrush)DeleteObject(gPanelBrush);if(gEditBrush)DeleteObject(gEditBrush);PostQuitMessage(0);return 0;
 }return DefWindowProcW(h,msg,w,l);}
-int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){ACCEL keys[]={{FVIRTKEY|FCONTROL,'O',ID_ADD},{FVIRTKEY,VK_RETURN,ID_LAUNCH},{FVIRTKEY,VK_DELETE,ID_REMOVE},{FVIRTKEY,VK_F1,ID_RUNTIME},{FVIRTKEY,VK_F2,ID_RUNTIME_EXTRACT},{FVIRTKEY,VK_F5,ID_REFRESH}};gAccelerators=CreateAcceleratorTableW(keys,(int)(sizeof(keys)/sizeof(keys[0])));WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=WndProc;wc.lpszClassName=L"AllianceStandaloneDashboard";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&wc);HWND h=CreateWindowW(wc.lpszClassName,L"AllianceX360 Dashboard",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,900,700,nullptr,nullptr,inst,nullptr);if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){if(!gAccelerators||!TranslateAcceleratorW(h,gAccelerators,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}if(gAccelerators)DestroyAcceleratorTable(gAccelerators);return (int)m.wParam;}
+int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){ACCEL keys[]={{FVIRTKEY|FCONTROL,'O',ID_ADD},{FVIRTKEY,VK_RETURN,ID_LAUNCH},{FVIRTKEY,VK_DELETE,ID_REMOVE},{FVIRTKEY,VK_F1,ID_RUNTIME},{FVIRTKEY,VK_F2,ID_RUNTIME_EXTRACT},{FVIRTKEY,VK_F5,ID_REFRESH},{FVIRTKEY,VK_F10,ID_GUIDE}};gAccelerators=CreateAcceleratorTableW(keys,(int)(sizeof(keys)/sizeof(keys[0])));WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=WndProc;wc.lpszClassName=L"AllianceStandaloneDashboard";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);RegisterClassW(&wc);HWND h=CreateWindowW(wc.lpszClassName,L"AllianceX360 Dashboard",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,900,700,nullptr,nullptr,inst,nullptr);if(!h)return 1;ShowWindow(h,show);UpdateWindow(h);MSG m{};while(GetMessageW(&m,nullptr,0,0)>0){if(!gAccelerators||!TranslateAcceleratorW(h,gAccelerators,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}if(gAccelerators)DestroyAcceleratorTable(gAccelerators);return (int)m.wParam;}
