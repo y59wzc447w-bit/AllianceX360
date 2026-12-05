@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -55,7 +56,7 @@ public:
   // Apply PE32 IMAGE_REL_BASED_HIGHLOW fixups when the guest load address
   // differs from ImageBase. Unsupported relocation kinds fail closed.
   if(relocationDelta){
-   if(optionalSize<96u+6u*8u)return{PeMapStatus::RelocationInvalid};
+   if(optionalSize<96u+6u*8u||le32(opt+92u)<=5u)return{PeMapStatus::RelocationInvalid};
    const uint32_t relocRva=le32(opt+96u+5u*8u),relocSize=le32(opt+96u+5u*8u+4u);
    if(!relocRva||relocSize<8u||!range(imageSize,relocRva,relocSize))
     return{PeMapStatus::RelocationInvalid};
