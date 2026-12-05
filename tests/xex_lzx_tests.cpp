@@ -1,4 +1,4 @@
-#include "../src/xex_lzx.hpp"
+#include "../src/xex_loader.hpp"
 #include <cassert>
 #include <cstdint>
 #include <vector>
