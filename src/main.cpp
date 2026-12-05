@@ -874,7 +874,7 @@ public:
    uint32_t windowBits=0;for(uint32_t w=m.normalWindowSize;w>1;w>>=1)++windowBits;
    std::vector<uint8_t> lzxImage;
    if(!LoadXexNormalLzxImage(payload,m.normalFirstBlockSize,
-       m.normalFirstBlockHash,windowBits,lzxImage,MaxImageSize))
+       m.normalFirstBlockHash,windowBits,lzxImage,MaxImageSize,m.imageSize))
     return{XexExtractStatus::MalformedNormalBlocks,{}};
    if(!validImage(m,lzxImage))
     return{XexExtractStatus::InvalidPe,{}};
@@ -953,7 +953,7 @@ public:
         uint32_t windowBits=0;
         for(uint32_t w=m.normalWindowSize;w>1;w>>=1)++windowBits;
         if(!LoadXexNormalLzxImage(payload,m.normalFirstBlockSize,
-             m.normalFirstBlockHash,windowBits,extracted.image,MaxImageSize))
+             m.normalFirstBlockHash,windowBits,extracted.image,MaxImageSize,m.imageSize))
          return false;
        }else if(m.compressionType==0){
         if(m.imageSize>payloadSize)return false;
