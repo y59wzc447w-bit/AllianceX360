@@ -151,5 +151,21 @@ int main() {
   assert(!history.copyMatch(7, 1, 16, expanded));
   assert(!history.copyMatch(1, 20, 16, expanded));
 
+
+  // R0/R1/R2 begin at distance one and rotate on repeat/regular slots.
+  alliance::runtime::LzxRecentOffsets recent;
+  uint32_t recentDistance = 0;
+  assert(recent.r0() == 1 && recent.r1() == 1 && recent.r2() == 1);
+  assert(recent.resolve(0, 0, recentDistance) && recentDistance == 1);
+  assert(recent.resolve(3, 5, recentDistance) && recentDistance == 5);
+  assert(recent.r0() == 5 && recent.r1() == 1 && recent.r2() == 1);
+  assert(recent.resolve(1, 0, recentDistance) && recentDistance == 1);
+  assert(recent.r0() == 1 && recent.r1() == 5 && recent.r2() == 1);
+  assert(recent.resolve(2, 0, recentDistance) && recentDistance == 1);
+  assert(recent.r0() == 1 && recent.r1() == 1 && recent.r2() == 5);
+  assert(recent.resolve(4, 9, recentDistance) && recentDistance == 9);
+  assert(recent.r0() == 9 && recent.r1() == 1 && recent.r2() == 1);
+  assert(!recent.resolve(3, 0, recentDistance));
+
   return 0;
 }
