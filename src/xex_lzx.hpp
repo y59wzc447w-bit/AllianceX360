@@ -74,6 +74,18 @@ class LzxBitReader {
     return true;
   }
 
+  struct Checkpoint {
+    size_t offset = 0;
+    uint32_t word = 0;
+    uint32_t bitsRemaining = 0;
+  };
+
+  Checkpoint checkpoint() const { return {offset_, word_, bitsRemaining_}; }
+  void restore(const Checkpoint& state) {
+    offset_ = state.offset;
+    word_ = state.word;
+    bitsRemaining_ = state.bitsRemaining;
+  }
   size_t byteOffset() const { return offset_; }
 
  private:
@@ -309,11 +321,14 @@ struct LzxBlockHeader {
 inline bool ParseLzxBlockHeader(LzxBitReader& reader, uint32_t windowBits,
                                 LzxBlockHeader& header) {
   header = {};
+  const auto saved = reader.checkpoint();
   if (windowBits < 15 || windowBits > 21) return false;
   uint32_t type = 0, high = 0, low = 0;
   if (!reader.readBits(3, type) || !reader.readBits(16, high) ||
-      !reader.readBits(8, low) || type < 1 || type > 3)
+      !reader.readBits(8, low) || type < 1 || type > 3) {
+    reader.restore(saved);
     return false;
+  }
   const uint32_t length = (high << 8) | low;
   if (!length) return false;
   header.type = type;
@@ -323,6 +338,7 @@ inline bool ParseLzxBlockHeader(LzxBitReader& reader, uint32_t windowBits,
       uint32_t value = 0;
       if (!reader.readBits(3, value)) {
         header = {};
+        reader.restore(saved);
         return false;
       }
       len = static_cast<uint8_t>(value);
@@ -331,6 +347,7 @@ inline bool ParseLzxBlockHeader(LzxBitReader& reader, uint32_t windowBits,
     if (!aligned.build(std::vector<uint8_t>(header.alignedLengths.begin(),
                                              header.alignedLengths.end()), 7)) {
       header = {};
+      reader.restore(saved);
       return false;
     }
   }
