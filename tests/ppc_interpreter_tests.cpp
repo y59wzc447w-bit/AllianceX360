@@ -82,5 +82,13 @@ int main() {
   s.pc=0x1000; s.gpr[11]=0xffffffffu; s.xer=0;
   mem[0x1000]=(8u<<26)|(12u<<21)|(11u<<16)|0xffffu; // -1 - 0xffffffff = 0
   assert(Step(s,read,write)==StepStatus::Ok && s.gpr[12]==0u && (s.xer&(1u<<29)));
+  // mulli uses signed operands and retains the low 32 bits; XER/CR are untouched.
+  s.pc=0x1000; s.gpr[13]=0xfffffffeu; s.xer=0x20000000u; s.cr=0x76543210u;
+  mem[0x1000]=(7u<<26)|(14u<<21)|(13u<<16)|3u; // mulli r14,r13,3
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[14]==0xfffffffau);
+  assert(s.xer==0x20000000u && s.cr==0x76543210u);
+  s.pc=0x1000; s.gpr[13]=0x40000000u;
+  mem[0x1000]=(7u<<26)|(14u<<21)|(13u<<16)|4u;
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[14]==0u);
   return 0;
 }
