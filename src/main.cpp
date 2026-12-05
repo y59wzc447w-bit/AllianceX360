@@ -26,6 +26,7 @@
 #include "xex_crypto.hpp"
 #include "xex_security.hpp"
 #include "xex_loader.hpp"
+#include "xex_decrypt_pipeline.hpp"
 #include "xex_image.hpp"
 #include "xex2_header.hpp"
 #if defined(ALLIANCE_HAS_GAMEINPUT)
@@ -867,6 +868,80 @@ public:
   }
   if(!validPe(out))return{XexExtractStatus::InvalidPe,{}};
   return{XexExtractStatus::Success,std::move(out)};
+ }
+
+ // Encrypted XEX path. The provider must implement the authentic XEX page
+ // transform and return a same-sized file copy; this method deliberately does
+ // not substitute generic AES-CBC for the console's format-specific semantics.
+ XexExtractResult extractBaseImage(const std::filesystem::path&path,
+                                   const XexDecryptProvider&provider)const{
+  auto parsed=inspect(path);
+  if(parsed.status==XexLoadStatus::IoError)return{XexExtractStatus::IoError,{}};
+  if(parsed.status!=XexLoadStatus::UnsupportedLayout)return{XexExtractStatus::InvalidXex,{}};
+  const auto&m=parsed.metadata;
+  if(!m.hasFileFormatInfo)return{XexExtractStatus::InvalidXex,{}};
+  if(m.encryptionType==0)return extractBaseImage(path);
+  if(m.encryptionType!=1)return{XexExtractStatus::UnsupportedEncryption,{}};
+  if(m.compressionType>2)return{XexExtractStatus::UnsupportedCompression,{}};
+  if(m.imageSize>MaxImageSize||m.fileSize>SIZE_MAX)return{XexExtractStatus::ImageTooLarge,{}};
+
+  std::vector<uint8_t> fileBytes;
+  try{fileBytes.resize(static_cast<size_t>(m.fileSize));}
+  catch(...){return{XexExtractStatus::ImageTooLarge,{}};}
+  {
+   std::ifstream f(path,std::ios::binary);
+   if(!f||!readAt(f,0,fileBytes.data(),fileBytes.size(),m.fileSize))
+    return{XexExtractStatus::IoError,{}};
+  }
+  XexEncryptionMetadata crypto{};
+  crypto.encryptionType=m.encryptionType;
+  crypto.compressionType=m.compressionType;
+  crypto.encryptedRegionOffset=m.fileDataOffset;
+  crypto.encryptedRegionSize=m.fileSize-m.fileDataOffset;
+  crypto.regionBoundsValidated=crypto.encryptedRegionSize!=0&&
+      crypto.encryptedRegionOffset<=fileBytes.size()&&
+      crypto.encryptedRegionSize<=fileBytes.size()-crypto.encryptedRegionOffset;
+
+  XexExtractResult extracted{XexExtractStatus::UnsupportedEncryption,{}};
+  const auto pipeline=RunEncryptedXexPipeline(
+      crypto,fileBytes,provider,[&](const std::vector<uint8_t>&decryptedFile){
+       if(crypto.encryptedRegionOffset>decryptedFile.size()||
+          crypto.encryptedRegionSize>decryptedFile.size()-crypto.encryptedRegionOffset)
+        return false;
+       const size_t payloadOffset=static_cast<size_t>(crypto.encryptedRegionOffset);
+       const size_t payloadSize=static_cast<size_t>(crypto.encryptedRegionSize);
+       if(m.compressionType==2){
+        if(!m.hasNormalCompressionInfo||m.normalWindowSize<0x8000||
+           m.normalWindowSize>0x200000||
+           (m.normalWindowSize&(m.normalWindowSize-1))!=0||
+           m.normalFirstBlockSize>payloadSize)return false;
+        std::vector<uint8_t> payload(decryptedFile.begin()+payloadOffset,
+                                     decryptedFile.begin()+payloadOffset+payloadSize);
+        uint32_t windowBits=0;
+        for(uint32_t w=m.normalWindowSize;w>1;w>>=1)++windowBits;
+        if(!LoadXexNormalLzxImage(payload,m.normalFirstBlockSize,
+             m.normalFirstBlockHash,windowBits,extracted.image,MaxImageSize))
+         return false;
+       }else{
+        if(m.imageSize>payloadSize)return false;
+        extracted.image.assign(decryptedFile.begin()+payloadOffset,
+                               decryptedFile.begin()+payloadOffset+m.imageSize);
+       }
+       if(extracted.image.size()!=m.imageSize||!validPe(extracted.image)){
+        extracted.image.clear();return false;
+       }
+       return true;
+      });
+  if(pipeline==XexPipelineStatus::Success){
+   extracted.status=XexExtractStatus::Success;
+   return extracted;
+  }
+  extracted.image.clear();
+  if(pipeline==XexPipelineStatus::ExtractionFailure)
+   extracted.status=m.compressionType==2?XexExtractStatus::MalformedBlocks:
+                                         XexExtractStatus::InvalidPe;
+  else extracted.status=XexExtractStatus::UnsupportedEncryption;
+  return extracted;
  }
 };
 }
