@@ -140,5 +140,27 @@ int main() {
   s.pc=0x1000; s.gpr[12]=9u; s.gpr[13]=9u;
   mem[0x1000]=(31u<<26)|(12u<<16)|(13u<<11)|(0u<<1); // cmpw cr0,r12,r13
   assert(Step(s,read,write)==StepStatus::Ok && ((s.cr>>28)&0xfu)==2u);
+  // Carry-in arithmetic family: addze/addme and subtract-from-zero variants.
+  s.pc=0x1000; s.gpr[4]=0xffffffffu; s.xer=1u<<29; s.cr=0x12345678u;
+  mem[0x1000]=(31u<<26)|(3u<<21)|(4u<<16)|(202u<<1); // addze r3,r4
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[3]==0u && (s.xer&(1u<<29)));
+  s.pc=0x1000; s.gpr[4]=7u; s.xer=0;
+  mem[0x1000]=(31u<<26)|(3u<<21)|(4u<<16)|(202u<<1);
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[3]==7u && !(s.xer&(1u<<29)));
+  s.pc=0x1000; s.gpr[5]=4u; s.xer=1u<<29;
+  mem[0x1000]=(31u<<26)|(6u<<21)|(5u<<16)|(234u<<1); // addme r6,r5
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[6]==4u && (s.xer&(1u<<29)));
+  s.pc=0x1000; s.gpr[5]=4u; s.xer=0;
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[6]==3u && (s.xer&(1u<<29)));
+  s.pc=0x1000; s.gpr[7]=0u; s.xer=1u<<29;
+  mem[0x1000]=(31u<<26)|(8u<<21)|(7u<<16)|(200u<<1); // subfze r8,r7
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[8]==0u && (s.xer&(1u<<29)));
+  s.pc=0x1000; s.gpr[7]=0u; s.xer=0;
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[8]==0xffffffffu && !(s.xer&(1u<<29)));
+  s.pc=0x1000; s.gpr[9]=0u; s.xer=1u<<29;
+  mem[0x1000]=(31u<<26)|(10u<<21)|(9u<<16)|(232u<<1); // subfme r10,r9
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[10]==0u && (s.xer&(1u<<29)));
+  s.pc=0x1000; s.gpr[9]=0u; s.xer=0;
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[10]==0xffffffffu && !(s.xer&(1u<<29)));
   return 0;
 }
