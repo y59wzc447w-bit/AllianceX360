@@ -79,13 +79,10 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
       // XER[CA] is bit 29 in the conventional 32-bit XER view.
       s.xer = (s.xer & ~(1u << 29)) | ((sum >> 32) ? (1u << 29) : 0u);
       if (opcode == 13) {
-        const int32_t lhsSigned = static_cast<int32_t>(s.gpr[ra]);
-        const int32_t rhsSigned = imm;
         const int32_t result = static_cast<int32_t>(s.gpr[rt]);
         uint32_t nibble = (result < 0) ? 8u : ((result > 0) ? 4u : 2u);
         if (s.xer & 0x80000000u) nibble |= 1u;
         s.cr = (s.cr & 0x0fffffffu) | (nibble << 28);
-        (void)lhsSigned; (void)rhsSigned;
       }
       break;
     }
