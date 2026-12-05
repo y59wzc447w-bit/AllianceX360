@@ -327,5 +327,12 @@ int main() {
          rollbackRecent.r2() == 1);
   assert(oversizedMatchBits.byteOffset() == 0);
 
+  // Recent-offset registers can be restored from an uncompressed block.
+  alliance::runtime::LzxRecentOffsets restoredRecent;
+  assert(restoredRecent.set(7, 11, 13));
+  assert(restoredRecent.r0() == 7 && restoredRecent.r1() == 11 &&
+         restoredRecent.r2() == 13);
+  assert(!restoredRecent.set(0, 1, 1));
+
   return 0;
 }
