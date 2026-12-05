@@ -310,39 +310,6 @@ inline bool DecodeLzxCodeLengths(LzxBitReader& reader,
 }
 
 
-struct LzxMatchResult {
-  uint32_t length = 0;
-  uint32_t distance = 0;
-};
-
-// LZX main-symbol match length: symbols 0..7 encode lengths 2..9 directly;
-// symbol 8 begins the length footer (249 entries total, 8-bit footer).
-inline bool DecodeLzxMatchLength(uint32_t lengthSymbol,
-                                LzxHuffmanTable const& lengthTree,
-                                LzxBitReader& reader, uint32_t& length) {
-  length = 0;
-  if (lengthSymbol > 7) return false;
-  if (lengthSymbol != 7) {
-    length = lengthSymbol + 2;
-    return true;
-  }
-  uint32_t footer = 0;
-  if (!lengthTree.decode(reader, footer) || footer > 248) return false;
-  uint32_t extra = 0;
-  if (footer >= 248) {
-    // Reserved/invalid in standard LZX length footer alphabet.
-    return false;
-  }
-  static constexpr uint8_t extraBits[8] = {0,0,0,0,1,1,2,2};
-  static constexpr uint16_t bases[8] = {0,1,2,3,4,6,8,12};
-  const uint32_t slot = footer / 32;
-  const uint32_t remainder = footer % 32;
-  if (slot >= 8) return false;
-  if (extraBits[slot] && !reader.readBits(extraBits[slot], extra)) return false;
-  length = 9u + bases[slot] + remainder + extra;
-  return true;
-}
-
 // Sliding LZX history window. Match copies deliberately read one byte at a
 // time so overlapping back-references (distance 1, for example) expand correctly.
 class LzxHistoryWindow {
