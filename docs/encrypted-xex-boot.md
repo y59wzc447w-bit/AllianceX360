@@ -1,9 +1,9 @@
 # Encrypted XEX boot
 
 AllianceX360 extracts the encrypted 16-byte XEX2 ImageKey from
-`security_info + 0x150`. For XEX2 Devkit images, it can unwrap that field
+`security_info + 0x150`. For XEX2 Devkit images, it can derive an unwrap candidate for that field
 automatically using the documented XEX2 Devkit wrapping key (AES-128-ECB,
-16 zero bytes), then pass the resulting per-image key to the existing
+16 zero bytes), then pass the candidate per-image key to the existing
 AES-128-CBC payload pipeline.
 
 The unwrap operation is deliberately limited to XEX2 Devkit images. It does
