@@ -1,8 +1,14 @@
 cmake_minimum_required(VERSION 3.25)
-project(AllianceX360 VERSION 0.4.0 LANGUAGES CXX)
+project(AllianceX360 VERSION 0.4.0 LANGUAGES C CXX)
+
+add_library(AllianceX360Lzx STATIC src/third_party/mspack/lzxd.c)
+target_include_directories(AllianceX360Lzx PRIVATE src/third_party/mspack)
+set_target_properties(AllianceX360Lzx PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED YES)
 
 if(WIN32)
   add_executable(AllianceX360 WIN32 src/main.cpp)
+  target_include_directories(AllianceX360 PRIVATE src)
+  target_link_libraries(AllianceX360 PRIVATE AllianceX360Lzx)
   target_compile_definitions(AllianceX360 PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_link_libraries(AllianceX360 PRIVATE comdlg32 shell32 ole32 bcrypt xinput)
 
