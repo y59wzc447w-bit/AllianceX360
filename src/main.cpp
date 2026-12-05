@@ -1185,9 +1185,9 @@ static std::wstring FormatXexVersion(uint32_t v){
 }
 }
 
-// Conservative PE32 image mapper for the unencrypted XEX payload.
-// It maps headers/sections into guest AddressSpace but deliberately refuses
-// rebasing and does not resolve Xbox imports or apply relocation records.
+// PE32 image mapper for supported unencrypted XEX payloads. Maps headers and
+// sections, applies HIGHLOW rebasing, and rejects unsupported relocation types.
+// Xbox imports are resolved by the separate import-linking stage.
 namespace alliance::runtime {
 enum class PeMapStatus:uint8_t{Mapped,InvalidImage,UnsupportedMachine,UnsupportedRebase,RelocationInvalid,BoundsError,MemoryError};
 struct PeMapResult{PeMapStatus status=PeMapStatus::InvalidImage;uint32_t base=0,size=0,entryPoint=0;};
@@ -1283,7 +1283,7 @@ public:
 // executable memory. This avoids treating encrypted/compressed XEX bytes as raw code.
 namespace alliance::runtime {
 enum class BootStatus:uint8_t{
- Started,InvalidXex,ExtractionFailed,UnsupportedEncryption,UnsupportedCompression,MalformedCompression,ExtractionIoError,ImageTooLarge,InvalidExtractedPe,MappingFailed,EntryNotMapped,StackNotMapped,
+ Started,InvalidXex,ExtractionFailed,UnsupportedEncryption,UnsupportedCompression,MalformedCompression,ExtractionIoError,ImageTooLarge,InvalidExtractedPe,MappingFailed,MappingInvalidImage,MappingUnsupportedMachine,MappingRelocationInvalid,MappingBoundsError,MappingMemoryError,EntryNotMapped,StackNotMapped,
  ImportTableInvalid,ImportRecordsInvalid,ImportLinkFailed,ThreadCreationFailed
 };
 struct BootResult{
@@ -1364,7 +1364,18 @@ public:
   }
   PeImageMapper mapper;
   const auto mapped=mapper.map(extracted.image,inspected.metadata.loadAddress,memory);
-  if(mapped.status!=PeMapStatus::Mapped)return{BootStatus::MappingFailed};
+  if(mapped.status!=PeMapStatus::Mapped){
+   switch(mapped.status){
+    case PeMapStatus::Mapped:break;
+    case PeMapStatus::InvalidImage:return{BootStatus::MappingInvalidImage};
+    case PeMapStatus::UnsupportedMachine:return{BootStatus::MappingUnsupportedMachine};
+    case PeMapStatus::UnsupportedRebase:
+    case PeMapStatus::RelocationInvalid:return{BootStatus::MappingRelocationInvalid};
+    case PeMapStatus::BoundsError:return{BootStatus::MappingBoundsError};
+    case PeMapStatus::MemoryError:return{BootStatus::MappingMemoryError};
+   }
+   return{BootStatus::MappingFailed};
+  }
   if(!memory.reserve(StackBase,StackSize)){
    memory.release(mapped.base);
    return{BootStatus::StackNotMapped,0,mapped.entryPoint,0,mapped.base,mapped.size};
@@ -1606,7 +1617,7 @@ static void Launch(){
  session.threadId=result.threadId;
  auto statusName=[](alliance::runtime::BootStatus s)->const wchar_t*{
   using S=alliance::runtime::BootStatus;
-  switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (unspecified extractor error)";case S::UnsupportedEncryption:return L"XEX encryption is unsupported (requires valid console-derived key material)";case S::UnsupportedCompression:return L"XEX Normal/LZX compression is unsupported";case S::MalformedCompression:return L"XEX Basic compression block table is malformed";case S::ExtractionIoError:return L"File I/O failed while extracting XEX";case S::ImageTooLarge:return L"XEX image exceeds the 256 MiB safety limit";case S::InvalidExtractedPe:return L"Extracted payload does not contain a valid PE image";case S::MappingFailed:return L"PE image mapping/rebasing failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
+  switch(s){case S::Started:return L"Started (guest thread created)";case S::InvalidXex:return L"Invalid/unsupported XEX metadata";case S::ExtractionFailed:return L"XEX extraction failed (unspecified extractor error)";case S::UnsupportedEncryption:return L"XEX encryption is unsupported (requires valid console-derived key material)";case S::UnsupportedCompression:return L"XEX Normal/LZX compression is unsupported";case S::MalformedCompression:return L"XEX Basic compression block table is malformed";case S::ExtractionIoError:return L"File I/O failed while extracting XEX";case S::ImageTooLarge:return L"XEX image exceeds the 256 MiB safety limit";case S::InvalidExtractedPe:return L"Extracted payload does not contain a valid PE image";case S::MappingFailed:return L"PE image mapping failed";case S::MappingInvalidImage:return L"Mapped PE layout is invalid";case S::MappingUnsupportedMachine:return L"PE machine is not supported (expected Xbox PPC)";case S::MappingRelocationInvalid:return L"PE relocation directory or relocation type is unsupported/malformed";case S::MappingBoundsError:return L"PE section/relocation exceeds validated image bounds";case S::MappingMemoryError:return L"Guest address-space allocation/write failed";case S::EntryNotMapped:return L"Entry point is not mapped/executable";case S::StackNotMapped:return L"Guest stack could not be mapped";case S::ImportTableInvalid:return L"Import table structure is invalid";case S::ImportRecordsInvalid:return L"Import records could not be resolved";case S::ImportLinkFailed:return L"Import thunk linking failed";case S::ThreadCreationFailed:return L"Guest thread creation failed";}return L"Unknown boot status";
  };
  report+=L"Boot pipeline: "+std::wstring(statusName(result.status))+L"\n";
  // Surface the exact container flags instead of collapsing every encrypted XEX
