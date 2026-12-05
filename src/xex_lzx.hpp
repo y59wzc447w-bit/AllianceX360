@@ -525,6 +525,36 @@ inline bool DecodeLzxCompressedBlockTrees(
   return true;
 }
 
+struct LzxMainSymbol {
+  bool isLiteral = false;
+  uint8_t literal = 0;
+  uint32_t matchSymbol = 0;
+};
+
+// Decode one main-tree symbol and classify literal vs match. The reader is
+// restored on malformed/truncated symbols, making this safe for block-level
+// error handling and tests.
+inline bool DecodeLzxMainSymbol(const LzxHuffmanTable& mainTree,
+                                LzxBitReader& reader, uint32_t windowBits,
+                                LzxMainSymbol& result) {
+  result = {};
+  if (windowBits < 15 || windowBits > 21) return false;
+  const auto saved = reader.checkpoint();
+  uint32_t symbol = 0;
+  const uint32_t mainCount = 256u + 8u * (2u * windowBits - 2u);
+  if (!mainTree.decode(reader, symbol) || symbol >= mainCount) {
+    reader.restore(saved);
+    return false;
+  }
+  if (symbol < 256u) {
+    result.isLiteral = true;
+    result.literal = static_cast<uint8_t>(symbol);
+  } else {
+    result.matchSymbol = symbol;
+  }
+  return true;
+}
+
 struct LzxMatchCode {
   uint32_t offsetSlot = 0;
   uint32_t primaryLength = 0;
