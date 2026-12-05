@@ -1419,10 +1419,11 @@ public:
 
  // End-to-end supported XEX path: inspect -> extract -> map -> stack -> imports -> thread.
  // Supported extraction: uncompressed, Basic zero-fill, and Normal/LZX XEX2.
- // Retail AES-encrypted payloads remain unsupported; PE32 HIGHLOW relocations
- // are applied by the mapper, while unknown relocation types fail closed.
+ // Encrypted payloads require an injected format-correct XEX decrypt provider;
+ // PE32 HIGHLOW relocations are applied by the mapper, unknown types fail closed.
  BootResult boot(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,
-                 const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16)const{
+                 const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16,
+                 const XexDecryptProvider&decrypt={})const{
   const auto inspected=loader_.inspect(path);
   // Inspect() uses UnsupportedLayout as its current "metadata parsed" sentinel;
   // every other status is a concrete parser/format failure and must survive to UI.
@@ -1442,7 +1443,7 @@ public:
    }
    if(!inspected.metadata.hasEntryPoint)return{BootStatus::InvalidXex};
   }
-  const auto extracted=loader_.extractBaseImage(path);
+  const auto extracted=loader_.extractBaseImage(path,decrypt);
   if(extracted.status!=XexExtractStatus::Success){
    // Preserve the extractor's concrete diagnosis all the way to the UI.
    switch(extracted.status){
@@ -1726,8 +1727,8 @@ static void Launch(){
     container.metadata.imageSize,container.metadata.loadAddress);
   report+=formatLine;
   if(container.metadata.encryptionType!=0){
-   report+=L"Encrypted payload: retail/devkit XEX decryption is not integrated yet.\\n";
-   report+=L"Next stage: a validated key-provider and format-correct XEX page decrypt/integrity pipeline must run before decompression and PE mapping.\\n";
+   report+=L"Encrypted payload: boot accepts an injected XEX decrypt provider, but this UI launch has no provider configured.\\n";
+   report+=L"Next requirement: supply authentic key material and format-correct page decryption/integrity semantics before decompression and PE mapping.\\n";
    report+=L"Safety: no key guessing, console-key derivation, or treating ciphertext as a PE image is attempted.\\n";
   }
  }
