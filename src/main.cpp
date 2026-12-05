@@ -1318,8 +1318,9 @@ public:
  }
 
  // End-to-end supported XEX path: inspect -> extract -> map -> stack -> imports -> thread.
- // Current extractor intentionally supports only unencrypted XEX2 with no compression
- // or Basic zero-fill compression. PE rebasing/relocations and retail AES/LZX remain unsupported.
+ // Supported extraction: uncompressed, Basic zero-fill, and Normal/LZX XEX2.
+ // Retail AES-encrypted payloads remain unsupported; PE32 HIGHLOW relocations
+ // are applied by the mapper, while unknown relocation types fail closed.
  BootResult boot(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,
                  const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16)const{
   const auto inspected=loader_.inspect(path);
