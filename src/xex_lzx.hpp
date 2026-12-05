@@ -533,4 +533,28 @@ class LzxRecentOffsets {
   std::array<uint32_t, 3> offsets_{{1, 1, 1}};
 };
 
+ 
+// End-to-end offset resolution for one decoded match symbol. Repeat slots
+// consume no offset bits; regular slots read the slot's verbatim bits and
+// update the R0/R1/R2 LRU registers only after a valid distance is obtained.
+inline bool ResolveLzxMatchDistance(uint32_t slot, uint32_t windowBits,
+                                   LzxBitReader& reader,
+                                   LzxRecentOffsets& recent,
+                                   uint32_t& distance) {
+  distance = 0;
+  if (slot <= 2)
+    return recent.resolve(slot, 0, distance);
+
+  uint32_t base = 0, extraBits = 0;
+  if (!GetLzxPositionSlot(slot, windowBits, base, extraBits))
+    return false;
+  uint32_t verbatim = 0;
+  if (!reader.readBits(extraBits, verbatim))
+    return false;
+  uint32_t regularDistance = 0;
+  if (!DecodeLzxMatchDistance(slot, windowBits, verbatim, regularDistance))
+    return false;
+  return recent.resolve(slot, regularDistance, distance);
+}
+
 }  // namespace alliance::runtime
