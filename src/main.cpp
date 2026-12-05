@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <dbghelp.h>
 #include <Xinput.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -40,6 +41,7 @@ using AllianceGameInputReading = GameInput::v4::IGameInputReading;
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
 #pragma comment(lib,"xinput.lib")
+#pragma comment(lib,"dbghelp.lib")
 
 // Minimal guest-address-space primitive for future XEX loading.
 // It deliberately does not map guest addresses into host pointers or execute code.
@@ -1963,13 +1965,36 @@ if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);if(gPanelBrush)Delet
 // Last-resort crash breadcrumb. This does not pretend to recover from an access
 // violation; it records the exception so a silent process exit can be diagnosed.
 static LONG WINAPI AllianceUnhandledExceptionFilter(EXCEPTION_POINTERS* info){
- char line[256]{};
+ char line[512]{};
  const DWORD code=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionCode:0;
  const ULONG_PTR address=(info&&info->ExceptionRecord)?reinterpret_cast<ULONG_PTR>(info->ExceptionRecord->ExceptionAddress):0;
- wsprintfA(line,"AllianceX360 fatal exception: code=0x%08lX address=0x%p\\r\\n",code,reinterpret_cast<void*>(address));
+ DWORD used=(DWORD)wsprintfA(line,"AllianceX360 fatal exception: code=0x%08lX address=0x%p\\r\\n",code,reinterpret_cast<void*>(address));
+ if(info&&info->ContextRecord){
+  const CONTEXT& c=*info->ContextRecord;
+#if defined(_M_X64) || defined(__x86_64__)
+  used+=(DWORD)wsprintfA(line+used,"RIP=0x%016llX RSP=0x%016llX RBP=0x%016llX\\r\\n",
+    (unsigned long long)c.Rip,(unsigned long long)c.Rsp,(unsigned long long)c.Rbp);
+  used+=(DWORD)wsprintfA(line+used,"RAX=0x%016llX RBX=0x%016llX RCX=0x%016llX RDX=0x%016llX\\r\\n",
+    (unsigned long long)c.Rax,(unsigned long long)c.Rbx,(unsigned long long)c.Rcx,(unsigned long long)c.Rdx);
+#else
+  used+=(DWORD)wsprintfA(line+used,"EIP=0x%08lX ESP=0x%08lX EBP=0x%08lX\\r\\n",c.Eip,c.Esp,c.Ebp);
+#endif
+ }
  HANDLE file=CreateFileA("AllianceX360-crash.log",FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
- if(file!=INVALID_HANDLE_VALUE){DWORD written=0;WriteFile(file,line,(DWORD)lstrlenA(line),&written,nullptr);CloseHandle(file);}
+ if(file!=INVALID_HANDLE_VALUE){DWORD written=0;WriteFile(file,line,used,&written,nullptr);CloseHandle(file);}
  OutputDebugStringA(line);
+ // Save a full dump with exception context so the faulting module and call stack
+ // can be resolved in WinDbg/Visual Studio instead of guessing from the address.
+ HANDLE dump=CreateFileA("AllianceX360-crash.dmp",GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(dump!=INVALID_HANDLE_VALUE){
+  MINIDUMP_EXCEPTION_INFORMATION exceptionInfo{};
+  exceptionInfo.ThreadId=GetCurrentThreadId();
+  exceptionInfo.ExceptionPointers=info;
+  exceptionInfo.ClientPointers=FALSE;
+  MiniDumpWriteDump(GetCurrentProcess(),GetCurrentProcessId(),dump,
+    MiniDumpWithDataSegs|MiniDumpWithHandleData,&exceptionInfo,nullptr,nullptr);
+  CloseHandle(dump);
+ }
  return EXCEPTION_EXECUTE_HANDLER;
 }
 
