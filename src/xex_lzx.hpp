@@ -17,13 +17,25 @@ class LzxBitReader {
     value = 0;
     if (count > 32)
       return false;
+
+    // A failed read must not leave the stream half-consumed. This matters
+    // when callers probe optional fields or reject a truncated block.
+    const size_t savedOffset = offset_;
+    const uint32_t savedWord = word_;
+    const uint32_t savedBitsRemaining = bitsRemaining_;
+    uint32_t decoded = 0;
     for (uint32_t i = 0; i < count; ++i) {
-      if (!bitsRemaining_ && !loadWord())
+      if (!bitsRemaining_ && !loadWord()) {
+        offset_ = savedOffset;
+        word_ = savedWord;
+        bitsRemaining_ = savedBitsRemaining;
         return false;
-      value = (value << 1) |
-              ((word_ >> (bitsRemaining_ - 1)) & 1u);
+      }
+      decoded = (decoded << 1) |
+                ((word_ >> (bitsRemaining_ - 1)) & 1u);
       --bitsRemaining_;
     }
+    value = decoded;
     return true;
   }
 
