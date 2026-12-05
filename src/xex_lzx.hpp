@@ -334,8 +334,7 @@ inline bool BuildLzxMainAndLengthTrees(
   const size_t mainElements = 256u + 8u * positionSlots;
   const size_t lengthElements = 249u;
   std::vector<uint8_t> main(mainElements, 0), lengths(lengthElements, 0);
-  if (!DecodeLzxCodeLengths(reader, main, 0, 256) ||
-      !DecodeLzxCodeLengths(reader, main, 256, mainElements) ||
+  if (!DecodeLzxCodeLengths(reader, main, 0, mainElements) ||
       !DecodeLzxCodeLengths(reader, lengths, 0, lengthElements))
     return false;
   LzxHuffmanTable mainTree, lengthTree;
