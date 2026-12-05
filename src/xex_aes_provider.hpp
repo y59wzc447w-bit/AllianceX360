@@ -73,4 +73,24 @@ inline XexDecryptProvider MakeXexAesCbcProvider(
   };
 }
 
+// XEX2 Devkit ImageKey unwrap. The XEX2 Devkit wrapping key is the
+// all-zero 128-bit key used by the open-source Xenia XEX2 loader. The
+// encrypted 16-byte ImageKey is AES-128-ECB decrypted, then the resulting
+// per-image key is consumed by the existing CBC payload provider.
+// Retail wrapping is intentionally not inferred or attempted here.
+inline bool UnwrapXex2DevkitImageKey(
+    const std::array<uint8_t,16>& encryptedImageKey,
+    alliance::crypto::XexImageKey& imageKey) {
+  const std::array<uint8_t,16> devkitWrappingKey{};
+  std::vector<uint8_t> plaintext;
+  if (!alliance::crypto::Aes128Ecb::decrypt(
+          encryptedImageKey.data(), encryptedImageKey.size(),
+          devkitWrappingKey, plaintext) || plaintext.size() != 16)
+    return false;
+  std::array<uint8_t,16> unwrapped{};
+  std::copy(plaintext.begin(), plaintext.end(), unwrapped.begin());
+  std::fill(plaintext.begin(), plaintext.end(), 0);
+  return imageKey.assign(unwrapped);
+}
+
 } // namespace alliance::runtime
