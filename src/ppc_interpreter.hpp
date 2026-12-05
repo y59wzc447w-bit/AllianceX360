@@ -194,6 +194,7 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
     }
     case 31: { // extended opcodes: nop-like OR and basic add
       const uint32_t xo = (insn >> 1) & 0x3ffu;
+      const uint32_t baseXo = xo & 0x1ffu;
       auto recordCr0 = [&](uint32_t value) {
         const int32_t signedValue = static_cast<int32_t>(value);
         uint32_t nibble = signedValue < 0 ? 8u : (signedValue > 0 ? 4u : 2u);
@@ -207,9 +208,19 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
         const uint32_t rA = ra;
         result = s.gpr[rs] | s.gpr[rb];
         s.gpr[rA] = result;
-      } else if (xo == 266) { // add rD,rA,rB
+      } else if (baseXo == 266 && xo == 266) { // add rD,rA,rB
         result = s.gpr[ra] + s.gpr[rb];
         s.gpr[rt] = result;
+      } else if (baseXo == 10) { // addc: sum and carry-out
+        const uint64_t sum = uint64_t(s.gpr[ra]) + s.gpr[rb];
+        result = static_cast<uint32_t>(sum);
+        s.gpr[rt] = result;
+        s.xer = (s.xer & ~(1u << 29)) | ((sum >> 32) ? (1u << 29) : 0u);
+      } else if (baseXo == 8) { // subfc rD,rA,rB: rB-rA, CA=no borrow
+        const uint32_t rhs = s.gpr[rb], lhs = s.gpr[ra];
+        result = rhs - lhs;
+        s.gpr[rt] = result;
+        s.xer = (s.xer & ~(1u << 29)) | ((rhs >= lhs) ? (1u << 29) : 0u);
       } else if (xo == 40) { // subf rD,rA,rB: rB-rA
         result = s.gpr[rb] - s.gpr[ra];
         s.gpr[rt] = result;
