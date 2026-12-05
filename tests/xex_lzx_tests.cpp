@@ -89,6 +89,16 @@ int main() {
   assert(!alliance::runtime::DecodeLzxMatchCode(
       255, 30, footerTree, footerReader, decodedMatch));
 
+  // Position-slot bases/extras and distance reconstruction sanity.
+  uint32_t slotBase = 0, slotExtra = 0, distance = 0;
+  assert(alliance::runtime::GetLzxPositionSlot(4, 15, slotBase, slotExtra));
+  assert(slotBase == 4 && slotExtra == 1);
+  assert(alliance::runtime::GetLzxPositionSlot(5, 15, slotBase, slotExtra));
+  assert(slotBase == 6 && slotExtra == 1);
+  assert(alliance::runtime::DecodeLzxMatchDistance(4, 15, 0, distance));
+  assert(distance == 3);
+  assert(!alliance::runtime::DecodeLzxMatchDistance(30, 15, 0, distance));
+
   // Truncated pretree must fail cleanly rather than partially decode.
   const std::vector<uint8_t> emptyBytes;
   alliance::runtime::LzxBitReader truncated(emptyBytes);
