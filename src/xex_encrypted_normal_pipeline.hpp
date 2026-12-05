@@ -11,10 +11,9 @@
 namespace alliance::runtime {
 
 // Connects the validated decrypt stage to the existing Normal/LZX loader.
-// The provider must return the complete decrypted Normal container (not just
-// the encrypted byte slice), because block hashes and framing are verified
-// against the full container. This is an integration seam: cipher/key/page
-// semantics remain provider-owned and are not guessed here.
+// The provider returns a same-sized XEX copy with the validated encrypted
+// region decrypted. This adapter extracts that region before validating the
+// Normal block chain. Cipher/key/page semantics remain provider-owned.
 inline XexPipelineStatus RunEncryptedXexNormalLzxPipeline(
     const XexEncryptionMetadata& metadata,
     const std::vector<uint8_t>& fileBytes,
@@ -26,7 +25,14 @@ inline XexPipelineStatus RunEncryptedXexNormalLzxPipeline(
     size_t maxOutputBytes = 256u * 1024u * 1024u) {
   std::vector<uint8_t> stagedImage;
   const auto status = RunEncryptedXexPipeline(
-      metadata, fileBytes, decrypt, [&](const std::vector<uint8_t>& container) {
+      metadata, fileBytes, decrypt, [&](const std::vector<uint8_t>& decryptedFile) {
+        if (metadata.encryptedRegionOffset > decryptedFile.size() ||
+            metadata.encryptedRegionSize > decryptedFile.size() - metadata.encryptedRegionOffset ||
+            metadata.encryptedRegionSize > maxOutputBytes)
+          return false;
+        const auto begin = decryptedFile.begin() + static_cast<std::ptrdiff_t>(metadata.encryptedRegionOffset);
+        const auto end = begin + static_cast<std::ptrdiff_t>(metadata.encryptedRegionSize);
+        std::vector<uint8_t> container(begin, end);
         return LoadXexNormalLzxImage(container, firstBlockSize, firstBlockHash,
                                      windowBits, stagedImage, maxOutputBytes);
       });
