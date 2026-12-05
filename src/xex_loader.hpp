@@ -22,7 +22,8 @@ inline bool LoadXexNormalLzxImage(
     const std::array<uint8_t, 20>& firstBlockHash,
     uint32_t windowBits,
     std::vector<uint8_t>& image,
-    size_t maxOutputBytes = 256u * 1024u * 1024u) {
+    size_t maxOutputBytes = 256u * 1024u * 1024u,
+    size_t expectedOutputBytes = 0) {
   if (maxOutputBytes == 0)
     return false;
 
@@ -32,9 +33,14 @@ inline bool LoadXexNormalLzxImage(
     return false;
 
   std::vector<uint8_t> stagedImage;
-  if (!DecodeLzxStreamPayload(lzxStream, windowBits, stagedImage,
-                              maxOutputBytes) ||
-      stagedImage.empty() || stagedImage.size() > maxOutputBytes)
+  const bool decoded = expectedOutputBytes
+      ? DecodeLzxWithMspack(lzxStream, windowBits, expectedOutputBytes,
+                            stagedImage, maxOutputBytes)
+      : DecodeLzxStreamPayload(lzxStream, windowBits, stagedImage,
+                               maxOutputBytes);
+  if (!decoded || stagedImage.empty() ||
+      stagedImage.size() > maxOutputBytes ||
+      (expectedOutputBytes && stagedImage.size() != expectedOutputBytes))
     return false;
 
   image.swap(stagedImage);
