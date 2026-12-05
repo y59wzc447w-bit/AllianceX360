@@ -712,4 +712,45 @@ inline bool DecodeLzxMatch(
 
 
 
+// Decode and apply one compressed-block token (literal or match) atomically.
+// The history, output bytes, recent offsets and bit reader are committed only
+// when the token is valid and fits the caller's output limit.
+inline bool DecodeLzxCompressedSymbol(
+    const LzxHuffmanTable& mainTree, const LzxHuffmanTable& lengthTree,
+    const LzxHuffmanTable& alignedTree, uint32_t windowBits,
+    uint32_t blockType, LzxBitReader& reader, LzxHistoryWindow& history,
+    LzxRecentOffsets& recent, std::vector<uint8_t>& output,
+    size_t outputLimit) {
+  const auto savedReader = reader.checkpoint();
+  LzxHistoryWindow stagedHistory = history;
+  LzxRecentOffsets stagedRecent = recent;
+  std::vector<uint8_t> stagedOutput = output;
+  LzxMainSymbol symbol{};
+  if (!DecodeLzxMainSymbol(mainTree, reader, windowBits, symbol)) {
+    reader.restore(savedReader);
+    return false;
+  }
+  if (symbol.isLiteral) {
+    if (!stagedHistory.appendLiteral(symbol.literal, outputLimit)) {
+      reader.restore(savedReader);
+      return false;
+    }
+    stagedOutput.push_back(symbol.literal);
+  } else {
+    LzxDecodedMatch match{};
+    if (!DecodeLzxMatch(symbol.matchSymbol, windowBits, blockType,
+                        lengthTree, alignedTree, reader, stagedRecent, match) ||
+        !stagedHistory.copyMatch(match.distance, match.length, outputLimit,
+                                stagedOutput)) {
+      reader.restore(savedReader);
+      return false;
+    }
+  }
+  history = std::move(stagedHistory);
+  recent = stagedRecent;
+  output.swap(stagedOutput);
+  return true;
+}
+
+
 }  // namespace alliance::runtime
