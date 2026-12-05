@@ -720,6 +720,12 @@ class XexLoader{
   uint32_t pe=uint32_t(v[0x3c])|(uint32_t(v[0x3d])<<8)|(uint32_t(v[0x3e])<<16)|(uint32_t(v[0x3f])<<24);
   return pe<=v.size()&&v.size()-pe>=4&&v[pe]=='P'&&v[pe+1]=='E'&&v[pe+2]==0&&v[pe+3]==0;
  }
+ static bool validImage(const XexMetadata&m,const std::vector<uint8_t>&image){
+  if(image.size()!=m.imageSize||!validPe(image))return false;
+  if(m.pageDescriptors.empty())return true;
+  return m.pageCoverageMatches&&VerifyXexPageDescriptorChain(
+      image,m.pageDescriptors,m.imageHash,m.pageSize);
+ }
 public:
  XexLoadResult inspect(const std::filesystem::path&path)const{
   std::ifstream f(path,std::ios::binary);if(!f)return{XexLoadStatus::IoError,{}};
@@ -864,7 +870,7 @@ public:
    if(!LoadXexNormalLzxImage(payload,m.normalFirstBlockSize,
        m.normalFirstBlockHash,windowBits,lzxImage,MaxImageSize))
     return{XexExtractStatus::MalformedBlocks,{}};
-   if(lzxImage.size()!=m.imageSize||!validPe(lzxImage))
+   if(!validImage(m,lzxImage))
     return{XexExtractStatus::InvalidPe,{}};
    return{XexExtractStatus::Success,std::move(lzxImage)};
   }
@@ -885,7 +891,7 @@ public:
    }
    if(output!=out.size())return{XexExtractStatus::MalformedBlocks,{}};
   }
-  if(!validPe(out))return{XexExtractStatus::InvalidPe,{}};
+  if(!validImage(m,out))return{XexExtractStatus::InvalidPe,{}};
   return{XexExtractStatus::Success,std::move(out)};
  }
 
@@ -967,10 +973,7 @@ public:
         }
         if(output!=extracted.image.size())return false;
        }
-       if(extracted.image.size()!=m.imageSize||
-          (!m.pageDescriptors.empty()&&
-           !VerifyXexPageDescriptorChain(extracted.image,m.pageDescriptors,m.imageHash,m.pageSize))||
-          !validPe(extracted.image)){
+       if(!validImage(m,extracted.image)){
         extracted.image.clear();return false;
        }
        return true;
