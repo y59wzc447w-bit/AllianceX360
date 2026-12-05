@@ -129,5 +129,16 @@ int main() {
   s.pc=0x1000; s.gpr[9]=0x80000000u; s.xer=1u<<29;
   mem[0x1000]=(31u<<26)|(11u<<21)|(9u<<16)|(1u<<11)|(824u<<1); // srawi r11,r9,1
   assert(Step(s,read,write)==StepStatus::Ok && s.gpr[11]==0xc0000000u && !(s.xer&(1u<<29)));
+  // Register compares select CR fields; cmpw is signed, cmplw unsigned.
+  s.pc=0x1000; s.gpr[12]=0xffffffffu; s.gpr[13]=1u; s.xer=0x80000000u; s.cr=0x01234567u;
+  mem[0x1000]=(31u<<26)|(3u<<23)|(12u<<16)|(13u<<11)|(0u<<1); // cmpw cr3,r12,r13
+  assert(Step(s,read,write)==StepStatus::Ok);
+  assert(((s.cr>>16)&0xfu)==9u && (s.cr&0x0000ffffu)==0x4567u);
+  s.pc=0x1000; s.xer=0; s.cr=0;
+  mem[0x1000]=(31u<<26)|(3u<<23)|(12u<<16)|(13u<<11)|(32u<<1); // cmplw cr3,r12,r13
+  assert(Step(s,read,write)==StepStatus::Ok && ((s.cr>>16)&0xfu)==4u);
+  s.pc=0x1000; s.gpr[12]=9u; s.gpr[13]=9u;
+  mem[0x1000]=(31u<<26)|(12u<<16)|(13u<<11)|(0u<<1); // cmpw cr0,r12,r13
+  assert(Step(s,read,write)==StepStatus::Ok && ((s.cr>>28)&0xfu)==2u);
   return 0;
 }
