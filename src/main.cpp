@@ -657,7 +657,8 @@ static void LayoutDashboard(HWND h){
  const int margin=24,gap=10,top=82;
  int usable=std::max(120,w-margin*2);
  int inspectW=std::clamp(usable/4,145,190);
- int modeW=std::max(90,(usable-inspectW-gap*3)/3);
+ const int guideW=140;
+ int modeW=std::max(90,(usable-inspectW-guideW-gap*4)/3);
  int x=margin;
  for(int id:{ID_MODE_BLADES,ID_MODE_NXE,ID_MODE_METRO}){HWND c=GetDlgItem(h,id);if(c){SetWindowPos(c,nullptr,x,top,modeW,42,SWP_NOZORDER);x+=modeW+gap;}}
  if(HWND c=GetDlgItem(h,ID_RUNTIME))SetWindowPos(c,nullptr,w-margin-inspectW,top,inspectW,42,SWP_NOZORDER);
@@ -1496,7 +1497,7 @@ static void ShowGuideQuickMenu(HWND owner){
  AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
  AppendMenuW(menu,MF_STRING,208,L"Close Guide");
  RECT rc{};GetClientRect(owner,&rc);POINT pt{rc.right/2,rc.top+110};ClientToScreen(owner,&pt);SetForegroundWindow(owner);
- UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON|TPM_NONOTIFY,pt.x,pt.y,0,owner,nullptr);DestroyMenu(menu);
+ UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_LEFTBUTTON|TPM_NONOTIFY,pt.x,pt.y,0,owner,nullptr);DestroyMenu(menu);
  switch(choice){
   case 201:SetFocus(gList);SetStatus(L"Guide: game library focused.");break;
   case 202:Refresh();UpdateSelectionInfo();SetStatus(L"Guide: library refreshed.");break;
