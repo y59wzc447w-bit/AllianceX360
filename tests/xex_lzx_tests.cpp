@@ -189,5 +189,19 @@ int main() {
   assert(unchangedRecent.r0() == 1 && unchangedRecent.r1() == 1 &&
          unchangedRecent.r2() == 1);
 
+  // Compressed-tree parsing is transactional on truncation and rejects
+  // block types that do not carry Huffman trees.
+  alliance::runtime::LzxCompressedBlockTrees compressedTrees;
+  std::vector<uint8_t> retainedMain(10, 2), retainedLengths(7, 3);
+  alliance::runtime::LzxBitReader truncatedTrees(std::vector<uint8_t>{});
+  const auto treeCheckpoint = truncatedTrees.checkpoint();
+  assert(!alliance::runtime::DecodeLzxCompressedBlockTrees(
+      truncatedTrees, 15, 1, retainedMain, retainedLengths, compressedTrees));
+  assert(truncatedTrees.byteOffset() == treeCheckpoint.offset);
+  assert(retainedMain.size() == 10 && retainedMain[0] == 2);
+  assert(retainedLengths.size() == 7 && retainedLengths[0] == 3);
+  assert(!alliance::runtime::DecodeLzxCompressedBlockTrees(
+      truncatedTrees, 15, 3, retainedMain, retainedLengths, compressedTrees));
+
   return 0;
 }
