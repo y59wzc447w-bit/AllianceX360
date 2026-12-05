@@ -1128,7 +1128,7 @@ public:
 enum class ImportResolveStatus:uint8_t{Success,NoImportTable,AddressNotMapped,MalformedRecord,LimitExceeded};
 struct XexResolvedImport {uint16_t ordinal=0;uint32_t valueAddress=0,thunkAddress=0;bool isFunction=false;};
 struct XexResolvedLibrary {std::string name;std::vector<XexResolvedImport> imports;};
-struct ImportResolveResult {ImportResolveStatus status=ImportResolveStatus::NoImportTable;std::vector<XexResolvedLibrary> libraries;uint32_t failureAddress=0,failureValue=0,libraryIndex=0,entryIndex=0;};
+struct ImportResolveResult {ImportResolveStatus status=ImportResolveStatus::NoImportTable;std::vector<XexResolvedLibrary> libraries;uint32_t failureAddress=0,failureValue=0,libraryIndex=0,entryIndex=0;std::array<uint8_t,16> failureBytes{};bool hasFailureBytes=false;};
 class XexImportResolver {
  static uint32_t be32(const uint8_t*p){return(uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
 public:
@@ -1145,15 +1145,16 @@ public:
      const auto&entry=lib.imports[entryIndex];
      uint8_t raw[4];if(!memory.read(entry.recordAddress,raw,4)){ImportResolveResult failure;failure.status=ImportResolveStatus::AddressNotMapped;failure.failureAddress=entry.recordAddress;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
      uint32_t value=be32(raw);uint8_t type=uint8_t(value>>24);uint16_t ordinal=uint16_t(value&0xffffu);
+     auto makeFailure=[&](ImportResolveStatus status){ImportResolveResult failure;failure.status=status;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);std::copy_n(raw,4,failure.failureBytes.data());failure.hasFailureBytes=true;if(entry.recordAddress<=UINT32_MAX-4u)memory.read(entry.recordAddress+4u,failure.failureBytes.data()+4,12);return failure;};
      if(type==0){
-      if(resolved.imports.size()>=65536){ImportResolveResult failure;failure.status=ImportResolveStatus::LimitExceeded;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
+      if(resolved.imports.size()>=65536)return makeFailure(ImportResolveStatus::LimitExceeded);
       resolved.imports.push_back({ordinal,entry.recordAddress,0,false});
      }else if(type==1){
-      if(resolved.imports.empty()){ImportResolveResult failure;failure.status=ImportResolveStatus::MalformedRecord;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
+      if(resolved.imports.empty())return makeFailure(ImportResolveStatus::MalformedRecord);
       auto&prior=resolved.imports.back();
-      if(prior.ordinal!=ordinal||prior.thunkAddress){ImportResolveResult failure;failure.status=ImportResolveStatus::MalformedRecord;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
+      if(prior.ordinal!=ordinal||prior.thunkAddress)return makeFailure(ImportResolveStatus::MalformedRecord);
       prior.thunkAddress=entry.recordAddress;prior.isFunction=true;
-     }else {ImportResolveResult failure;failure.status=ImportResolveStatus::MalformedRecord;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
+     }else return makeFailure(ImportResolveStatus::MalformedRecord);
     }
     result.libraries.push_back(std::move(resolved));
    }
@@ -1352,7 +1353,7 @@ public:
   if(parsed.status!=ImportParseStatus::NoImportTable){
    if(parsed.status!=ImportParseStatus::Success)return{BootStatus::ImportTableInvalid,0,entry};
    XexImportResolver resolver;auto resolved=resolver.resolve(parsed,memory);
-   if(resolved.status!=ImportResolveStatus::Success){BootResult failure{BootStatus::ImportRecordsInvalid,0,entry};failure.importFailureAddress=resolved.failureAddress;failure.importFailureValue=resolved.failureValue;failure.importFailureLibrary=resolved.libraryIndex;failure.importFailureEntry=resolved.entryIndex;failure.hasImportFailureBytes=memory.read(resolved.failureAddress,failure.importFailureBytes.data(),failure.importFailureBytes.size());return failure;}
+   if(resolved.status!=ImportResolveStatus::Success){BootResult failure{BootStatus::ImportRecordsInvalid,0,entry};failure.importFailureAddress=resolved.failureAddress;failure.importFailureValue=resolved.failureValue;failure.importFailureLibrary=resolved.libraryIndex;failure.importFailureEntry=resolved.entryIndex;failure.importFailureBytes=resolved.failureBytes;failure.hasImportFailureBytes=resolved.hasFailureBytes;return failure;}
    const size_t previousThunkCount=linker.thunkCount();
    auto linkStatus=linker.link(resolved,exports,memory);
    if(linkStatus!=ImportLinkStatus::Linked&&linkStatus!=ImportLinkStatus::NoFunctionThunks)
