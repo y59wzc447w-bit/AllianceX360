@@ -463,6 +463,72 @@ inline bool DecodeLzxMatchDistance(uint32_t slot, uint32_t windowBits,
   return true;
 }
 
+struct LzxCompressedBlockTrees {
+  LzxHuffmanTable mainTree;
+  LzxHuffmanTable lengthTree;
+  LzxHuffmanTable alignedTree;
+  std::vector<uint8_t> mainLengths;
+  std::vector<uint8_t> lengthLengths;
+};
+
+// Decode all three code trees required by a compressed block. LZX reuses
+// the previous main/length lengths across blocks, so callers may pass their
+// retained arrays; this helper updates them transactionally on success.
+inline bool DecodeLzxCompressedBlockTrees(
+    LzxBitReader& reader, uint32_t windowBits, uint32_t blockType,
+    std::vector<uint8_t>& retainedMainLengths,
+    std::vector<uint8_t>& retainedLengthLengths,
+    LzxCompressedBlockTrees& trees) {
+  trees = {};
+  if ((blockType != 1 && blockType != 2) ||
+      windowBits < 15 || windowBits > 21)
+    return false;
+  const size_t slots = 2u * windowBits - 2u;
+  const size_t mainCount = 256u + 8u * slots;
+  constexpr size_t lengthCount = 249u;
+  std::vector<uint8_t> main(mainCount, 0), lengths(lengthCount, 0);
+  if (retainedMainLengths.size() == mainCount)
+    main = retainedMainLengths;
+  if (retainedLengthLengths.size() == lengthCount)
+    lengths = retainedLengthLengths;
+
+  const auto saved = reader.checkpoint();
+  if (!DecodeLzxCodeLengths(reader, main, 0, 256) ||
+      !DecodeLzxCodeLengths(reader, main, 256, mainCount) ||
+      !DecodeLzxCodeLengths(reader, lengths, 0, lengthCount)) {
+    reader.restore(saved);
+    return false;
+  }
+  LzxHuffmanTable mainTree, lengthTree, alignedTree;
+  if (!mainTree.build(main, 16) || !lengthTree.build(lengths, 16)) {
+    reader.restore(saved);
+    return false;
+  }
+  if (blockType == 2) {
+    std::vector<uint8_t> aligned(8);
+    for (auto& len : aligned) {
+      uint32_t value = 0;
+      if (!reader.readBits(3, value)) {
+        reader.restore(saved);
+        return false;
+      }
+      len = static_cast<uint8_t>(value);
+    }
+    if (!alignedTree.build(aligned, 7)) {
+      reader.restore(saved);
+      return false;
+    }
+  }
+  trees.mainTree = std::move(mainTree);
+  trees.lengthTree = std::move(lengthTree);
+  trees.alignedTree = std::move(alignedTree);
+  trees.mainLengths = main;
+  trees.lengthLengths = lengths;
+  retainedMainLengths.swap(main);
+  retainedLengthLengths.swap(lengths);
+  return true;
+}
+
 struct LzxMatchCode {
   uint32_t offsetSlot = 0;
   uint32_t primaryLength = 0;
