@@ -381,6 +381,22 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
         result = static_cast<uint32_t>(sum);
         s.gpr[rt] = result;
         s.xer = (s.xer & ~(1u << 29)) | ((sum >> 32) ? (1u << 29) : 0u);
+      } else if (xo == 235) { // mullw rD,rA,rB: signed product, low word
+        const int64_t product = int64_t(static_cast<int32_t>(s.gpr[ra])) *
+                               int64_t(static_cast<int32_t>(s.gpr[rb]));
+        result = static_cast<uint32_t>(product);
+        s.gpr[rt] = result;
+      } else if (xo == 459) { // divwu rD,rA,rB
+        if (s.gpr[rb] == 0u) return StepStatus::UnsupportedInstruction;
+        result = s.gpr[ra] / s.gpr[rb];
+        s.gpr[rt] = result;
+      } else if (xo == 491) { // divw rD,rA,rB (truncate toward zero)
+        const int32_t dividend = static_cast<int32_t>(s.gpr[ra]);
+        const int32_t divisor = static_cast<int32_t>(s.gpr[rb]);
+        if (divisor == 0 || (dividend == INT32_MIN && divisor == -1))
+          return StepStatus::UnsupportedInstruction;
+        result = static_cast<uint32_t>(dividend / divisor);
+        s.gpr[rt] = result;
       } else if (xo == 266) { // add rD,rA,rB
         result = s.gpr[ra] + s.gpr[rb];
         s.gpr[rt] = result;
