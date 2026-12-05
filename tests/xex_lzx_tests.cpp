@@ -60,6 +60,35 @@ int main() {
   for (uint8_t length : codeLengths)
     assert(length == 0);
 
+  // LZX symbol 19 reads its one-bit run count before the delta symbol.
+  std::vector<uint8_t> repeatBits;
+  auto appendRepeat = [&repeatBits](uint32_t value, uint32_t count) {
+    for (uint32_t bit = count; bit; --bit)
+      repeatBits.push_back(static_cast<uint8_t>((value >> (bit - 1)) & 1u));
+  };
+  for (uint32_t i = 0; i < 20; ++i)
+    appendRepeat((i == 0 || i == 19) ? 1u : 0u, 4);
+  appendRepeat(1, 1); // symbol 19
+  appendRepeat(0, 1); // repeat four entries
+  appendRepeat(0, 1); // delta symbol 0 (after the run count)
+  auto repeatBytes = packLzxBits(repeatBits);
+  alliance::runtime::LzxBitReader repeatReader(repeatBytes);
+  std::vector<uint8_t> repeatedLengths(4, 5);
+  assert(alliance::runtime::DecodeLzxCodeLengths(
+      repeatReader, repeatedLengths, 0, repeatedLengths.size()));
+  for (uint8_t length : repeatedLengths) assert(length == 5);
+
+  // Main-tree match symbol split: slot in upper bits, 3-bit length header.
+  alliance::runtime::LzxHuffmanTable footerTree;
+  assert(footerTree.build({1}));
+  alliance::runtime::LzxBitReader footerReader(std::vector<uint8_t>{0, 0});
+  alliance::runtime::LzxMatchCode decodedMatch{};
+  assert(alliance::runtime::DecodeLzxMatchCode(
+      256u + (1u << 3) + 7u, 30, footerTree, footerReader, decodedMatch));
+  assert(decodedMatch.offsetSlot == 1 && decodedMatch.primaryLength == 9);
+  assert(!alliance::runtime::DecodeLzxMatchCode(
+      255, 30, footerTree, footerReader, decodedMatch));
+
   // Truncated pretree must fail cleanly rather than partially decode.
   const std::vector<uint8_t> emptyBytes;
   alliance::runtime::LzxBitReader truncated(emptyBytes);
