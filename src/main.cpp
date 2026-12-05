@@ -698,6 +698,8 @@ struct XexMetadata{
  uint32_t fileFormatInfoOffset=0,fileFormatInfoSize=0,encryptionType=0,compressionType=0;
  uint32_t titleId=0,normalWindowSize=0,normalFirstBlockSize=0;
  std::array<uint8_t,20> normalFirstBlockHash{};
+ std::array<uint8_t,20> imageHash{};
+ std::vector<XexBasicBlockInfo> basicBlocks;
  bool hasNormalCompressionInfo=false;
  bool hasEntryPoint=false,hasFileFormatInfo=false,hasExecutionInfo=false;
  std::vector<std::string> staticLibraries;
@@ -730,7 +732,7 @@ public:
   if(!m.securityInfoOffset||uint64_t(m.securityInfoOffset)+0x184ull>m.fileSize)return{XexLoadStatus::SecurityBounds,m};
   uint8_t sec[0x184]{};if(!readAt(f,m.securityInfoOffset,sec,sizeof sec,m.fileSize))return{XexLoadStatus::SecurityBounds,m};
   const uint32_t secHeaderSize=be32(sec),secImageSize=be32(sec+4);
-  m.imageSize=secImageSize;m.imageFlags=be32(sec+0x10c);m.loadAddress=be32(sec+0x110);m.pageDescriptorCount=be32(sec+0x180);
+  m.imageSize=secImageSize;m.imageFlags=be32(sec+0x10c);m.loadAddress=be32(sec+0x110);std::copy(sec+0x114,sec+0x128,m.imageHash.begin());m.pageDescriptorCount=be32(sec+0x180);
   // XEX2 image flag 0x10000000 selects 4 KiB pages; otherwise pages are 64 KiB.
   m.pageSize=(m.imageFlags&0x10000000u)?0x1000u:0x10000u;
   const uint64_t descriptorBytes=uint64_t(m.pageDescriptorCount)*0x18ull;
@@ -794,6 +796,22 @@ public:
     m.fileFormatInfoSize=be32(info);
     if(m.fileFormatInfoSize<8||uint64_t(value)+m.fileFormatInfoSize>m.fileSize)return{XexLoadStatus::OptionalHeaderBounds,m};
     m.encryptionType=(uint32_t(info[4])<<8)|info[5];m.compressionType=(uint32_t(info[6])<<8)|info[7];
+    if(m.compressionType==1){
+     if(m.fileFormatInfoSize<16||(m.fileFormatInfoSize-8)%8)return{XexLoadStatus::OptionalHeaderBounds,m};
+     const uint32_t count=(m.fileFormatInfoSize-8)/8;
+     if(!count||count>65536)return{XexLoadStatus::OptionalHeaderBounds,m};
+     uint64_t packed=0,expanded=0;
+     try{m.basicBlocks.reserve(count);}catch(...){return{XexLoadStatus::OptionalHeaderBounds,m};}
+     for(uint32_t n=0;n<count;++n){
+      uint8_t pair[8];
+      if(!readAt(f,uint64_t(value)+8ull+uint64_t(n)*8,pair,8,m.fileSize))return{XexLoadStatus::OptionalHeaderBounds,m};
+      XexBasicBlockInfo block{be32(pair),be32(pair+4)};
+      packed+=block.dataSize;expanded+=uint64_t(block.dataSize)+block.zeroSize;
+      if(packed>m.fileSize-m.fileDataOffset||expanded>m.imageSize)return{XexLoadStatus::OptionalHeaderBounds,m};
+      m.basicBlocks.push_back(block);
+     }
+     if(expanded!=m.imageSize)return{XexLoadStatus::OptionalHeaderBounds,m};
+    }
     if(m.compressionType==2){
      uint8_t normal[28];
      if(m.fileFormatInfoSize<36||!readAt(f,uint64_t(value)+8,normal,sizeof normal,m.fileSize))
@@ -898,6 +916,7 @@ public:
   crypto.compressionType=m.compressionType;
   crypto.encryptedRegionOffset=m.fileDataOffset;
   crypto.encryptedRegionSize=m.fileSize-m.fileDataOffset;
+  crypto.basicBlocks=m.basicBlocks;
   crypto.regionBoundsValidated=crypto.encryptedRegionSize!=0&&
       crypto.encryptedRegionOffset<=fileBytes.size()&&
       crypto.encryptedRegionSize<=fileBytes.size()-crypto.encryptedRegionOffset;
@@ -947,7 +966,10 @@ public:
         }
         if(output!=extracted.image.size())return false;
        }
-       if(extracted.image.size()!=m.imageSize||!validPe(extracted.image)){
+       if(extracted.image.size()!=m.imageSize||
+          (!m.pageDescriptors.empty()&&
+           !VerifyXexPageDescriptorChain(extracted.image,m.pageDescriptors,m.imageHash,m.pageSize))||
+          !validPe(extracted.image)){
         extracted.image.clear();return false;
        }
        return true;
