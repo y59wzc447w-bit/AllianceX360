@@ -224,5 +224,30 @@ int main() {
       dispatchTree, matchBits, 15, decodedMain));
   assert(!decodedMain.isLiteral && decodedMain.matchSymbol == 256);
 
+  // End-to-end match decode combines extended length and recent-distance
+  // resolution, committing R-registers only after success.
+  std::vector<uint8_t> oneLength(249, 0);
+  oneLength[0] = 1;
+  alliance::runtime::LzxHuffmanTable oneLengthTree;
+  assert(oneLengthTree.build(oneLength, 16));
+  alliance::runtime::LzxRecentOffsets completeRecent;
+  alliance::runtime::LzxDecodedMatch completeMatch{};
+  // main symbol 256: slot 0, primary length 0 => length 2, distance R0=1.
+  alliance::runtime::LzxBitReader noFooterBits(std::vector<uint8_t>{});
+  assert(alliance::runtime::DecodeLzxMatch(
+      256, 15, oneLengthTree, oneLengthTree, noFooterBits,
+      completeRecent, completeMatch));
+  assert(completeMatch.length == 2 && completeMatch.distance == 1);
+  assert(completeRecent.r0() == 1);
+  alliance::runtime::LzxRecentOffsets transactionalRecent;
+  alliance::runtime::LzxDecodedMatch failedMatch{};
+  alliance::runtime::LzxBitReader missingFooter(std::vector<uint8_t>{});
+  // Symbol 263 requires a secondary length symbol; empty input fails cleanly.
+  assert(!alliance::runtime::DecodeLzxMatch(
+      263, 15, oneLengthTree, oneLengthTree, missingFooter,
+      transactionalRecent, failedMatch));
+  assert(transactionalRecent.r0() == 1 && transactionalRecent.r1() == 1 &&
+         transactionalRecent.r2() == 1);
+
   return 0;
 }
