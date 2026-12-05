@@ -56,5 +56,13 @@ int main() {
   s.pc=0x1000; s.gpr[6]=65535u; s.cr=0;
   mem[0x1000]=(10u<<26)|(1u<<23)|(6u<<16)|0xffffu;
   assert(Step(s,read,write)==StepStatus::Ok && ((s.cr>>24)&0xfu)==2u);
+  // addic. produces carry and records the signed result in CR0.
+  s.pc=0x1000; s.gpr[7]=0xffffffffu; s.xer=0x80000000u; s.cr=0;
+  mem[0x1000]=(13u<<26)|(8u<<21)|(7u<<16)|1u; // addic. r8,r7,1
+  assert(Step(s,read,write)==StepStatus::Ok);
+  assert(s.gpr[8]==0u && (s.xer&(1u<<29)) && ((s.cr>>28)&0xfu)==3u); // EQ|SO
+  s.pc=0x1000; s.gpr[7]=5; s.xer=0; s.cr=0;
+  mem[0x1000]=(12u<<26)|(8u<<21)|(7u<<16)|3u; // addic r8,r7,3
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[8]==8u && !(s.xer&(1u<<29)));
   return 0;
 }
