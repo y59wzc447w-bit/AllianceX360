@@ -64,5 +64,13 @@ int main() {
   s.pc=0x1000; s.gpr[7]=5; s.xer=0; s.cr=0;
   mem[0x1000]=(12u<<26)|(8u<<21)|(7u<<16)|3u; // addic r8,r7,3
   assert(Step(s,read,write)==StepStatus::Ok && s.gpr[8]==8u && !(s.xer&(1u<<29)));
+  // andi. / andis. mask immediate and update CR0 while preserving CR1-CR7.
+  s.pc=0x1000; s.gpr[9]=0xf1234567u; s.xer=0x80000000u; s.cr=0x01234567u;
+  mem[0x1000]=(28u<<26)|(9u<<21)|(10u<<16)|0x00ffu; // andi. r10,r9,0xff
+  assert(Step(s,read,write)==StepStatus::Ok);
+  assert(s.gpr[10]==0x67u && ((s.cr>>28)&0xfu)==5u && (s.cr&0x0fffffffu)==0x01234567u);
+  s.pc=0x1000; s.gpr[9]=0x80010000u; s.xer=0; s.cr=0;
+  mem[0x1000]=(29u<<26)|(9u<<21)|(10u<<16)|0x8000u; // andis. r10,r9,0x8000
+  assert(Step(s,read,write)==StepStatus::Ok && s.gpr[10]==0x80000000u && ((s.cr>>28)&0xfu)==8u);
   return 0;
 }
