@@ -117,6 +117,46 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
       s.cr = (s.cr & ~(0xfu << shift)) | (nibble << shift);
       break;
     }
+    case 20: { // rlwimi rA,rS,SH,MB,ME: insert rotated masked bits
+      const uint32_t rs = rt;
+      const uint32_t sh = (insn >> 11) & 31u;
+      const uint32_t mb = (insn >> 6) & 31u;
+      const uint32_t me = (insn >> 1) & 31u;
+      const uint32_t rotated = sh ? ((s.gpr[rs] << sh) | (s.gpr[rs] >> (32u - sh))) : s.gpr[rs];
+      uint32_t mask = 0;
+      for (uint32_t bit = mb;; bit = (bit + 1u) & 31u) {
+        mask |= 1u << (31u - bit);
+        if (bit == me) break;
+      }
+      s.gpr[ra] = (s.gpr[ra] & ~mask) | (rotated & mask);
+      if (insn & 1u) {
+        const int32_t value = static_cast<int32_t>(s.gpr[ra]);
+        uint32_t nibble = value < 0 ? 8u : (value > 0 ? 4u : 2u);
+        if (s.xer & 0x80000000u) nibble |= 1u;
+        s.cr = (s.cr & 0x0fffffffu) | (nibble << 28);
+      }
+      break;
+    }
+    case 23: { // rlwnm rA,rS,rB,MB,ME
+      const uint32_t rs = rt;
+      const uint32_t sh = s.gpr[rb] & 31u;
+      const uint32_t mb = (insn >> 6) & 31u;
+      const uint32_t me = (insn >> 1) & 31u;
+      const uint32_t rotated = sh ? ((s.gpr[rs] << sh) | (s.gpr[rs] >> (32u - sh))) : s.gpr[rs];
+      uint32_t mask = 0;
+      for (uint32_t bit = mb;; bit = (bit + 1u) & 31u) {
+        mask |= 1u << (31u - bit);
+        if (bit == me) break;
+      }
+      s.gpr[ra] = rotated & mask;
+      if (insn & 1u) {
+        const int32_t value = static_cast<int32_t>(s.gpr[ra]);
+        uint32_t nibble = value < 0 ? 8u : (value > 0 ? 4u : 2u);
+        if (s.xer & 0x80000000u) nibble |= 1u;
+        s.cr = (s.cr & 0x0fffffffu) | (nibble << 28);
+      }
+      break;
+    }
     case 21: { // rlwinm rA,rS,SH,MB,ME
       const uint32_t rs = rt;
       const uint32_t sh = (insn >> 11) & 31u;
