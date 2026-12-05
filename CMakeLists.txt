@@ -93,6 +93,10 @@ if(BUILD_TESTING)
   target_compile_features(AllianceX360AddressSpaceAdapterTests PRIVATE cxx_std_20)
   add_test(NAME AllianceX360.AddressSpaceAdapter COMMAND AllianceX360AddressSpaceAdapterTests)
 
+  add_executable(AllianceX360XexDecryptStageTests tests/xex_decrypt_stage_tests.cpp)
+  target_compile_features(AllianceX360XexDecryptStageTests PRIVATE cxx_std_20)
+  add_test(NAME AllianceX360.XexDecryptStage COMMAND AllianceX360XexDecryptStageTests)
+
   add_executable(AllianceX360XexKeyMaterialTests tests/xex_key_material_tests.cpp)
   target_compile_features(AllianceX360XexKeyMaterialTests PRIVATE cxx_std_20)
   add_test(NAME AllianceX360.XexKeyMaterial COMMAND AllianceX360XexKeyMaterialTests)
