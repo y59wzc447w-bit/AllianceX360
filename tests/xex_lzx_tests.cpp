@@ -235,7 +235,7 @@ int main() {
   // main symbol 256: slot 0, primary length 0 => length 2, distance R0=1.
   alliance::runtime::LzxBitReader noFooterBits(std::vector<uint8_t>{});
   assert(alliance::runtime::DecodeLzxMatch(
-      256, 15, oneLengthTree, oneLengthTree, noFooterBits,
+      256, 15, 1, oneLengthTree, oneLengthTree, noFooterBits,
       completeRecent, completeMatch));
   assert(completeMatch.length == 2 && completeMatch.distance == 1);
   assert(completeRecent.r0() == 1);
@@ -244,10 +244,26 @@ int main() {
   alliance::runtime::LzxBitReader missingFooter(std::vector<uint8_t>{});
   // Symbol 263 requires a secondary length symbol; empty input fails cleanly.
   assert(!alliance::runtime::DecodeLzxMatch(
-      263, 15, oneLengthTree, oneLengthTree, missingFooter,
+      263, 15, 1, oneLengthTree, oneLengthTree, missingFooter,
       transactionalRecent, failedMatch));
   assert(transactionalRecent.r0() == 1 && transactionalRecent.r1() == 1 &&
          transactionalRecent.r2() == 1);
+
+  // ALIGNED distance slots with >3 extra bits decode high verbatim bits
+  // plus a 3-bit aligned Huffman suffix.
+  std::vector<uint8_t> alignedLengths(8, 3);
+  alliance::runtime::LzxHuffmanTable alignedOffsetTree;
+  assert(alignedOffsetTree.build(alignedLengths, 7));
+  alliance::runtime::LzxRecentOffsets alignedRecent;
+  alliance::runtime::LzxBitReader alignedOffsetBits(std::vector<uint8_t>{0, 0});
+  uint32_t alignedDistance = 0;
+  assert(alliance::runtime::ResolveLzxMatchDistance(
+      10, 15, 2, alignedOffsetTree, alignedOffsetBits,
+      alignedRecent, alignedDistance));
+  uint32_t slot10Base = 0, slot10Extra = 0;
+  assert(alliance::runtime::GetLzxPositionSlot(
+      10, 15, slot10Base, slot10Extra));
+  assert(slot10Extra == 4 && alignedDistance == slot10Base - 2);
 
   return 0;
 }
