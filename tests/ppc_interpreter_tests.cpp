@@ -34,5 +34,11 @@ int main() {
   s.pc=0x1000; s.lr=0x2000; s.cr=0; s.ctr=2;
   mem[0x1000]=(19u<<26)|(20u<<21)|(0u<<16)|(16u<<1)|1u;
   assert(Step(s,read,write)==StepStatus::Ok && s.pc==0x2000 && s.lr==0x1004);
+  // bc decrements CTR and branches while the post-decrement CTR is nonzero (bdnz-style).
+  s.pc=0x1000; s.ctr=2; s.cr=0;
+  mem[0x1000]=(16u<<26)|(0u<<21)|(0u<<16)|8u;
+  assert(Step(s,read,write)==StepStatus::Ok && s.ctr==1 && s.pc==0x1008);
+  s.pc=0x1000; s.ctr=1; s.cr=0;
+  assert(Step(s,read,write)==StepStatus::Ok && s.ctr==0 && s.pc==0x1004);
   return 0;
 }
