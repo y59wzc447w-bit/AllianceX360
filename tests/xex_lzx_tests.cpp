@@ -51,7 +51,7 @@ int main() {
     assert(length == 0);
 
   // Truncated pretree must fail cleanly rather than partially decode.
-  alliance::runtime::LzxBitReader truncated(std::vector<uint8_t>{});
+  const std::vector<uint8_t> emptyBytes;\n  alliance::runtime::LzxBitReader truncated(emptyBytes);
   std::vector<uint8_t> unchanged(4, 3);
   assert(!alliance::runtime::DecodeLzxCodeLengths(
       truncated, unchanged, 0, unchanged.size()));
