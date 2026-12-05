@@ -93,4 +93,8 @@ if(BUILD_TESTING)
   target_compile_features(AllianceX360AddressSpaceAdapterTests PRIVATE cxx_std_20)
   add_test(NAME AllianceX360.AddressSpaceAdapter COMMAND AllianceX360AddressSpaceAdapterTests)
 
+  add_executable(AllianceX360Xex2HeaderTests tests/xex2_header_tests.cpp)
+  target_compile_features(AllianceX360Xex2HeaderTests PRIVATE cxx_std_20)
+  add_test(NAME AllianceX360.Xex2Header COMMAND AllianceX360Xex2HeaderTests)
+
 endif()
