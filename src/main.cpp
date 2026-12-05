@@ -8,6 +8,7 @@
 #include <commdlg.h>
 #include <commctrl.h>
 #include <cwctype>
+#include <cwchar>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -1463,9 +1464,9 @@ static void UpdateGuestRuntimeStatus(){
  const uint32_t pc=thread?thread->context.pc:guest.result.entryPoint;
  wchar_t status[256]{};
  if(guest.executionStopped)
-  wsprintfW(status,L"GUEST STOPPED · %llu PPC instructions · PC 0x%08X · %s",(unsigned long long)guest.executedInstructions,pc,guest.stopReason.c_str());
+  std::swprintf(status,std::size(status),L"GUEST STOPPED · %llu PPC instructions · PC 0x%08X · %ls",static_cast<unsigned long long>(guest.executedInstructions),static_cast<unsigned>(pc),guest.stopReason.c_str());
  else
-  wsprintfW(status,L"GUEST RUNNING · %llu PPC instructions · PC 0x%08X · timer quantum 500",(unsigned long long)guest.executedInstructions,pc);
+  std::swprintf(status,std::size(status),L"GUEST RUNNING · %llu PPC instructions · PC 0x%08X · timer quantum 500",static_cast<unsigned long long>(guest.executedInstructions),static_cast<unsigned>(pc));
  SetStatus(status);
 }
 
@@ -1812,8 +1813,8 @@ case WM_TIMER:
     const auto*thread=guest.scheduler.thread(guest.threadId);
     const uint32_t pc=thread?thread->context.pc:guest.result.entryPoint;
     wchar_t detail[256]{};
-    wsprintfW(detail,L"Guest CPU exception 0x%08X at PPC PC 0x%08X after %llu instructions.",
-      fault,pc,(unsigned long long)guest.executedInstructions);
+    std::swprintf(detail,std::size(detail),L"Guest CPU exception 0x%08X at PPC PC 0x%08X after %llu instructions.",
+      static_cast<unsigned>(fault),static_cast<unsigned>(pc),static_cast<unsigned long long>(guest.executedInstructions));
     guest.stopReason=detail;
     guest.executionStopped=true;
     OutputDebugStringW(detail);
