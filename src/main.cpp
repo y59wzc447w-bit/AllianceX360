@@ -25,6 +25,7 @@
 #include "xbox_export_tables.hpp"
 #include "xex_crypto.hpp"
 #include "xex_security.hpp"
+#include "xex_loader.hpp"
 #if defined(ALLIANCE_HAS_GAMEINPUT)
 #include <v4/GameInput.h>
 using AllianceGameInput = GameInput::v4::IGameInput;
@@ -822,8 +823,29 @@ public:
   if(!m.hasFileFormatInfo)return{XexExtractStatus::InvalidXex,{}};
   if(m.imageSize>MaxImageSize)return{XexExtractStatus::ImageTooLarge,{}};
   if(m.encryptionType!=0)return{XexExtractStatus::UnsupportedEncryption,{}};
-  if(m.compressionType>1)return{XexExtractStatus::UnsupportedCompression,{}};
+  if(m.compressionType>2)return{XexExtractStatus.UnsupportedCompression,{}};
   std::ifstream f(path,std::ios::binary);if(!f)return{XexExtractStatus::IoError,{}};
+  if(m.compressionType==2){
+   if(!m.hasNormalCompressionInfo||m.normalWindowSize<0x8000||
+      m.normalWindowSize>0x200000||m.fileSize<m.fileDataOffset)
+    return{XexExtractStatus::MalformedBlocks,{}};
+   const uint64_t payloadSize=m.fileSize-m.fileDataOffset;
+   if(payloadSize>MaxImageSize||payloadSize>SIZE_MAX)
+    return{XexExtractStatus::ImageTooLarge,{}};
+   std::vector<uint8_t> payload;
+   try{payload.resize(static_cast<size_t>(payloadSize));}
+   catch(...){return{XexExtractStatus::ImageTooLarge,{}};}
+   if(!readAt(f,m.fileDataOffset,payload.data(),payload.size(),m.fileSize))
+    return{XexExtractStatus::MalformedBlocks,{}};
+   uint32_t windowBits=0;for(uint32_t w=m.normalWindowSize;w>1;w>>=1)++windowBits;
+   std::vector<uint8_t> lzxImage;
+   if(!LoadXexNormalLzxImage(payload,m.normalFirstBlockSize,
+       m.normalFirstBlockHash,windowBits,lzxImage,MaxImageSize))
+    return{XexExtractStatus::MalformedBlocks,{}};
+   if(lzxImage.size()!=m.imageSize||!validPe(lzxImage))
+    return{XexExtractStatus::InvalidPe,{}};
+   return{XexExtractStatus::Success,std::move(lzxImage)};
+  }
   std::vector<uint8_t> out;try{out.assign(m.imageSize,0);}catch(...){return{XexExtractStatus::ImageTooLarge,{}};}
   uint64_t input=m.fileDataOffset;size_t output=0;
   if(m.compressionType==0){
