@@ -86,6 +86,11 @@ inline StepStatus Step(PpcState& s, const ReadWord& read,
       }
       break;
     }
+    case 7: { // mulli rD,rA,SIMM (signed multiply, low 32 bits)
+      const int64_t product = int64_t(static_cast<int32_t>(s.gpr[ra])) * int64_t(imm);
+      s.gpr[rt] = static_cast<uint32_t>(product);
+      break;
+    }
     case 8: { // subfic rD,rA,SIMM: SIMM - rA, CA = no borrow
       const uint32_t rhs = static_cast<uint32_t>(imm);
       const uint32_t lhs = s.gpr[ra];
