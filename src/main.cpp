@@ -1308,10 +1308,7 @@ static std::wstring FormatXexVersion(uint32_t v){
 }
 }
 
-// PE32 image mapper for supported unencrypted XEX payloads. Maps headers and
-// sections, applies HIGHLOW rebasing, and rejects unsupported relocation types.
-// Xbox imports are resolved by the separate import-linking stage.
-namespace alliance::runtime {
+// PE32 image mapping is implemented in pe_image_mapper.hpp.
 // Bootstraps a guest thread only after an external/validated mapper has populated
 // executable memory. This avoids treating encrypted/compressed XEX bytes as raw code.
 namespace alliance::runtime {
