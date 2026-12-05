@@ -823,7 +823,7 @@ public:
   if(!m.hasFileFormatInfo)return{XexExtractStatus::InvalidXex,{}};
   if(m.imageSize>MaxImageSize)return{XexExtractStatus::ImageTooLarge,{}};
   if(m.encryptionType!=0)return{XexExtractStatus::UnsupportedEncryption,{}};
-  if(m.compressionType>2)return{XexExtractStatus.UnsupportedCompression,{}};
+  if(m.compressionType>2)return{XexExtractStatus::UnsupportedCompression,{}};
   std::ifstream f(path,std::ios::binary);if(!f)return{XexExtractStatus::IoError,{}};
   if(m.compressionType==2){
    if(!m.hasNormalCompressionInfo||m.normalWindowSize<0x8000||
