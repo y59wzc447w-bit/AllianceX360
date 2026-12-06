@@ -1148,12 +1148,12 @@ public:
      }
      const uint32_t value=be32(raw);const uint8_t type=uint8_t(value>>24),module=uint8_t(value>>16);const uint16_t ordinal=uint16_t(value);
      auto fail=[&](ImportResolveStatus status){ImportResolveResult failure;failure.status=status;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=uint32_t(libraryIndex);failure.entryIndex=uint32_t(entryIndex);failure.failureLibraryName=lib.name;std::copy_n(raw,4,failure.failureBytes.data());failure.hasFailureBytes=true;memory.read(entry.recordAddress+4u,failure.failureBytes.data()+4,12);return failure;};
-     // Each import-table item points to a 16-byte PPC thunk. Its first BE DWORD
-     // encodes (type:8, module index:8, ordinal:16); it is not a type-0/type-1
-     // stream of adjacent ordinal and thunk records.
+     // Import record type 0 is a variable slot; type 1 is a function thunk.
+     // The first BE DWORD encodes (type:8, module index:8, ordinal:16).
      if(type>1)return fail(ImportResolveStatus::MalformedRecord);
      if(module!=uint8_t(libraryIndex))return fail(ImportResolveStatus::MalformedRecord);
-     resolved.imports.push_back({ordinal,entry.recordAddress,type==0?entry.recordAddress:0,type==0});
+     const bool isFunction=(type==1);
+     resolved.imports.push_back({ordinal,entry.recordAddress,isFunction?entry.recordAddress:0,isFunction});
     }
     result.libraries.push_back(std::move(resolved));
    }
