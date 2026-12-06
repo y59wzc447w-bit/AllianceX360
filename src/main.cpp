@@ -1133,8 +1133,6 @@ class XexImportResolver {
  static uint32_t be32(const uint8_t*p){return(uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
 public:
  static uint32_t decodeBe32(const uint8_t*p){return be32(p);}
-
-public:
  ImportResolveResult resolve(const ImportParseResult&parsed,const AddressSpace&memory)const{
   if(parsed.status==ImportParseStatus::NoImportTable)return{ImportResolveStatus::NoImportTable,{}};
   if(parsed.status!=ImportParseStatus::Success)return{ImportResolveStatus::MalformedRecord,{}};
@@ -1142,22 +1140,20 @@ public:
   try{
    result.libraries.reserve(parsed.libraries.size());
    for(size_t libraryIndex=0;libraryIndex<parsed.libraries.size();++libraryIndex){
-    const auto&lib=parsed.libraries[libraryIndex];
-    XexResolvedLibrary resolved;resolved.name=lib.name;
+    const auto&lib=parsed.libraries[libraryIndex];XexResolvedLibrary resolved;resolved.name=lib.name;
     for(size_t entryIndex=0;entryIndex<lib.imports.size();++entryIndex){
-     const auto&entry=lib.imports[entryIndex];
-     uint8_t raw[4];if(!memory.read(entry.recordAddress,raw,4)){ImportResolveResult failure;failure.status=ImportResolveStatus::AddressNotMapped;failure.failureAddress=entry.recordAddress;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);return failure;}
-     uint32_t value=be32(raw);uint8_t type=uint8_t(value>>24);uint16_t ordinal=uint16_t(value&0xffffu);
-     auto makeFailure=[&](ImportResolveStatus status){ImportResolveResult failure;failure.status=status;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=static_cast<uint32_t>(libraryIndex);failure.entryIndex=static_cast<uint32_t>(entryIndex);failure.failureLibraryName=lib.name;if(entryIndex>0)failure.previousRecordAddress=lib.imports[entryIndex-1].recordAddress;if(entryIndex+1<lib.imports.size())failure.nextRecordAddress=lib.imports[entryIndex+1].recordAddress;std::copy_n(raw,4,failure.failureBytes.data());failure.hasFailureBytes=true;if(entry.recordAddress<=UINT32_MAX-4u)memory.read(entry.recordAddress+4u,failure.failureBytes.data()+4,12);return failure;};
-     if(type==0){
-      if(resolved.imports.size()>=65536)return makeFailure(ImportResolveStatus::LimitExceeded);
-      resolved.imports.push_back({ordinal,entry.recordAddress,0,false});
-     }else if(type==1){
-      if(resolved.imports.empty())return makeFailure(ImportResolveStatus::MalformedRecord);
-      auto&prior=resolved.imports.back();
-      if(prior.ordinal!=ordinal||prior.thunkAddress)return makeFailure(ImportResolveStatus::MalformedRecord);
-      prior.thunkAddress=entry.recordAddress;prior.isFunction=true;
-     }else return makeFailure(ImportResolveStatus::MalformedRecord);
+     const auto&entry=lib.imports[entryIndex];uint8_t raw[4]{};
+     if(!memory.read(entry.recordAddress,raw,4)){
+      ImportResolveResult failure;failure.status=ImportResolveStatus::AddressNotMapped;failure.failureAddress=entry.recordAddress;failure.libraryIndex=uint32_t(libraryIndex);failure.entryIndex=uint32_t(entryIndex);failure.failureLibraryName=lib.name;return failure;
+     }
+     const uint32_t value=be32(raw);const uint8_t type=uint8_t(value>>24),module=uint8_t(value>>16);const uint16_t ordinal=uint16_t(value);
+     auto fail=[&](ImportResolveStatus status){ImportResolveResult failure;failure.status=status;failure.failureAddress=entry.recordAddress;failure.failureValue=value;failure.libraryIndex=uint32_t(libraryIndex);failure.entryIndex=uint32_t(entryIndex);failure.failureLibraryName=lib.name;std::copy_n(raw,4,failure.failureBytes.data());failure.hasFailureBytes=true;memory.read(entry.recordAddress+4u,failure.failureBytes.data()+4,12);return failure;};
+     // Each import-table item points to a 16-byte PPC thunk. Its first BE DWORD
+     // encodes (type:8, module index:8, ordinal:16); it is not a type-0/type-1
+     // stream of adjacent ordinal and thunk records.
+     if(type>1)return fail(ImportResolveStatus::MalformedRecord);
+     if(module!=uint8_t(libraryIndex))return fail(ImportResolveStatus::MalformedRecord);
+     resolved.imports.push_back({ordinal,entry.recordAddress,type==0?entry.recordAddress:0,type==0});
     }
     result.libraries.push_back(std::move(resolved));
    }
