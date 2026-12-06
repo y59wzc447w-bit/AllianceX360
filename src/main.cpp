@@ -1608,6 +1608,22 @@ static void AppendXexMetadataReport(const std::filesystem::path&path,std::wstrin
  }
  report+=L"Current extraction capability: "+std::wstring(capability)+L"\n";
 }
+static std::wstring SaveXexInspectionReport(const std::filesystem::path& source,const std::wstring& report){
+ std::error_code ec;
+ const std::filesystem::path directory=L"AllianceX360-reports";
+ std::filesystem::create_directories(directory,ec);
+ if(ec)return L"";
+ const std::filesystem::path destination=directory/(source.filename().wstring()+L".inspection.txt");
+ if(report.size()>static_cast<size_t>(INT_MAX))return L"";
+ const int required=WideCharToMultiByte(CP_UTF8,0,report.data(),static_cast<int>(report.size()),nullptr,0,nullptr,nullptr);
+ if(required<=0)return L"";
+ std::string utf8(static_cast<size_t>(required),'\\0');
+ if(WideCharToMultiByte(CP_UTF8,0,report.data(),static_cast<int>(report.size()),utf8.data(),required,nullptr,nullptr)!=required)return L"";
+ std::ofstream out(destination,std::ios::binary|std::ios::trunc);
+ if(!out||!out.write(utf8.data(),static_cast<std::streamsize>(utf8.size())))return L"";
+ return destination.wstring();
+}
+
 static void ExportXexPe(const std::filesystem::path& source){
  alliance::runtime::XexLoader loader;auto result=loader.extractBaseImage(source);
  if(result.status!=alliance::runtime::XexExtractStatus::Success){
@@ -1808,7 +1824,7 @@ case WM_CREATE:
  gSort=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,534,132,160,180,h,(HMENU)ID_SORT,nullptr,nullptr);SendMessageW(gSort,CB_ADDSTRING,0,(LPARAM)L"Sort: Name");SendMessageW(gSort,CB_ADDSTRING,0,(LPARAM)L"Sort: File type");SendMessageW(gSort,CB_ADDSTRING,0,(LPARAM)L"Sort: Folder");SendMessageW(gSort,CB_SETCURSEL,0,0);
  gStatus=CreateWindowW(L"STATIC",L"READY · Add an XEX file to inspect it, or an EXE to open it in Windows.",WS_CHILD|WS_VISIBLE,24,555,700,34,h,nullptr,nullptr,nullptr);
  SendMessageW(gList,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gSearch,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gSort,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gDetails,WM_SETFONT,(WPARAM)gFont,TRUE);SendMessageW(gStatus,WM_SETFONT,(WPARAM)gFont,TRUE);Load();LayoutDashboard(h);UpdateSelectionInfo();return 0;
-case WM_COMMAND:switch(LOWORD(w)){case ID_SEARCH:if(HIWORD(w)==EN_CHANGE){Refresh();UpdateSelectionInfo();}return 0;case ID_LIST:if(HIWORD(w)==LBN_DBLCLK)Launch();else if(HIWORD(w)==LBN_SELCHANGE)UpdateSelectionInfo();return 0;case ID_SORT:if(HIWORD(w)==CBN_SELCHANGE){Refresh();UpdateSelectionInfo();}return 0;case ID_RUNTIME:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok)AppendXexImportReport(gItems[n],report);MessageBoxW(h,report.c_str(),ok?L"XEX2 container inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}case ID_MODE_BLADES:Mode(L"Blades");return 0;case ID_MODE_NXE:Mode(L"NXE");return 0;case ID_MODE_METRO:Mode(L"Metro");return 0;case ID_GUIDE:ShowGuideQuickMenu(h);return 0;case ID_ADD:BrowseAdd();return 0;case ID_LAUNCH:Launch();return 0;case ID_RUNTIME_EXTRACT:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}case ID_REFRESH:Refresh();UpdateSelectionInfo();SetStatus(L"Library refreshed.");return 0;case ID_REMOVE:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX){gItems.erase(gItems.begin()+n);Refresh();Save();UpdateSelectionInfo();SetStatus(L"Removed from library.");}else SetStatus(L"Select an item to remove.");return 0;}}return 0;
+case WM_COMMAND:switch(LOWORD(w)){case ID_SEARCH:if(HIWORD(w)==EN_CHANGE){Refresh();UpdateSelectionInfo();}return 0;case ID_LIST:if(HIWORD(w)==LBN_DBLCLK)Launch();else if(HIWORD(w)==LBN_SELCHANGE)UpdateSelectionInfo();return 0;case ID_SORT:if(HIWORD(w)==CBN_SELCHANGE){Refresh();UpdateSelectionInfo();}return 0;case ID_RUNTIME:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok)AppendXexImportReport(gItems[n],report);const auto saved=SaveXexInspectionReport(gItems[n],report);report+=saved.empty()?L"\\n\\nCould not save report to AllianceX360-reports.":L"\\n\\nSaved report: "+saved;MessageBoxW(h,report.c_str(),ok?L"XEX2 container inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}case ID_MODE_BLADES:Mode(L"Blades");return 0;case ID_MODE_NXE:Mode(L"NXE");return 0;case ID_MODE_METRO:Mode(L"Metro");return 0;case ID_GUIDE:ShowGuideQuickMenu(h);return 0;case ID_ADD:BrowseAdd();return 0;case ID_LAUNCH:Launch();return 0;case ID_RUNTIME_EXTRACT:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}case ID_REFRESH:Refresh();UpdateSelectionInfo();SetStatus(L"Library refreshed.");return 0;case ID_REMOVE:{size_t n=SelectedItemIndex();if(n!=SIZE_MAX){gItems.erase(gItems.begin()+n);Refresh();Save();UpdateSelectionInfo();SetStatus(L"Removed from library.");}else SetStatus(L"Select an item to remove.");return 0;}}return 0;
 case WM_SIZE:LayoutDashboard(h);InvalidateRect(h,nullptr,FALSE);return 0;
 case WM_TIMER:
  if(w==1){double target=double(gCarouselIndex);double delta=target-gCarouselPosition;if(std::abs(delta)<0.015){gCarouselPosition=target;gCarouselAnimating=false;KillTimer(h,1);}else gCarouselPosition+=delta*0.24;InvalidateRect(h,nullptr,FALSE);return 0;}
@@ -1849,7 +1865,7 @@ case WM_TIMER:
   if(up||down){int count=(int)SendMessageW(gList,LB_GETCOUNT,0,0);if(count>0){int cur=(int)SendMessageW(gList,LB_GETCURSEL,0,0);if(cur<0)cur=0;else cur=(cur+(down?1:count-1))%count;SendMessageW(gList,LB_SETCURSEL,cur,0);SetFocus(gList);UpdateSelectionInfo();InvalidateRect(gList,nullptr,FALSE);}}
   if(pressed&XINPUT_GAMEPAD_A){if(gCarouselIndex==0){if(SendMessageW(gList,LB_GETCURSEL,0,0)>=0)Launch();else{SetFocus(gList);SetStatus(L"Choose a title in the local library.");}}else if(gCarouselIndex==1)SetStatus(L"SOCIAL selected. Xbox network services are not implemented.");else if(gCarouselIndex==2)SetStatus(L"MUSIC selected. Playback is not implemented.");else if(gCarouselIndex==3)SetStatus(L"VIDEO selected. Playback is not implemented.");else SetStatus(L"SYSTEM selected. Settings are coming next.");}
   if(pressed&XINPUT_GAMEPAD_B){SetFocus(h);SetStatus(L"Back: dashboard carousel focused.");}
-  if(pressed&XINPUT_GAMEPAD_X){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok)AppendXexImportReport(gItems[n],report);MessageBoxW(h,report.c_str(),ok?L"XEX inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"X: select an XEX title first.");}
+  if(pressed&XINPUT_GAMEPAD_X){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok)AppendXexImportReport(gItems[n],report);const auto saved=SaveXexInspectionReport(gItems[n],report);report+=saved.empty()?L"\\n\\nCould not save report to AllianceX360-reports.":L"\\n\\nSaved report: "+saved;MessageBoxW(h,report.c_str(),ok?L"XEX inspection":L"XEX validation",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"X: select an XEX title first.");}
   if(pressed&XINPUT_GAMEPAD_Y){size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Y: select an XEX title first.");}
   if(pressed&XINPUT_GAMEPAD_START)SetStatus(L"Options: refresh library with F5 or use dashboard actions.");
   if(pressed&XINPUT_GAMEPAD_BACK){Refresh();UpdateSelectionInfo();SetStatus(L"Library refreshed (controller View/Back).");}
@@ -1907,7 +1923,7 @@ case WM_KEYDOWN:{
   return 0;
  }
  if(w==VK_DELETE){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){gItems.erase(gItems.begin()+n);Refresh();Save();UpdateSelectionInfo();SetStatus(L"Removed from library.");}return 0;}
- if(w==VK_F1){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok){AppendXexMetadataReport(gItems[n],report);AppendXexImportReport(gItems[n],report);}MessageBoxW(h,report.c_str(),ok?L"XEX2 advanced analysis":L"XEX validation failed",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}
+ if(w==VK_F1){size_t n=SelectedItemIndex();if(n!=SIZE_MAX){std::wstring report;bool ok=InspectXex(gItems[n],report);if(ok){AppendXexMetadataReport(gItems[n],report);AppendXexImportReport(gItems[n],report);}const auto saved=SaveXexInspectionReport(gItems[n],report);report+=saved.empty()?L"\\n\\nCould not save report to AllianceX360-reports.":L"\\n\\nSaved report: "+saved;MessageBoxW(h,report.c_str(),ok?L"XEX2 advanced analysis":L"XEX validation failed",ok?MB_ICONINFORMATION:MB_ICONERROR);}else SetStatus(L"Select an XEX title first.");return 0;}
  if(w==VK_F2){size_t n=SelectedItemIndex();if(n!=SIZE_MAX)ExportXexPe(gItems[n]);else SetStatus(L"Select an XEX title first.");return 0;}
  if(w==VK_F10){ShowGuideQuickMenu(h);return 0;}
  if(w==VK_F5){Refresh();UpdateSelectionInfo();SetStatus(L"Library refreshed.");return 0;}
