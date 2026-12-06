@@ -1741,11 +1741,34 @@ static void Launch(){
  alliance::runtime::XexDecryptProvider decryptProvider;
  if(hasImageKey)decryptProvider=alliance::runtime::MakeXexAesCbcProvider(imageKey);
  std::wstring report=L"AllianceX360 guest launch diagnostic\n\nFile: "+path.filename().wstring()+L"\n";
- if(usedDevkitUnwrap)report+=L"XEX image key: XEX2 Devkit candidate derived from security info; integrity validation pending\n";
+ if(usedDevkitUnwrap)report+=L"XEX image key: Devkit-wrapped per-image key candidate successfully unwrapped; key is not trusted until extraction and integrity checks pass.\n";
  else if(keyStatus==alliance::crypto::XexImageKeyParseStatus::Ready)report+=L"XEX image key: external key supplied (value hidden)\n";
  else if(keyStatus==alliance::crypto::XexImageKeyParseStatus::InvalidFormat)report+=L"XEX image key: configured value is invalid; expected exactly 32 hexadecimal characters\n";
  else if(attemptedDevkitUnwrap)report+=L"XEX2 Devkit ImageKey unwrap failed; encrypted payload will fail closed\n";
  else report+=L"XEX image key: no applicable key material is configured; encrypted titles will fail closed\n";
+ // Diagnostic preflight runs the real extraction and SHA-1 integrity path.
+ // Boot repeats extraction independently; this report is not a substitute for it.
+ const auto integrityCheck=diagnosticLoader.extractBaseImage(path,decryptProvider);
+ switch(integrityCheck.status){
+  case alliance::runtime::XexExtractStatus::Success:
+   report+=L"Integrity validation: PASS — PE signatures, image size and XEX page-descriptor SHA-1 chain verified.\\n";break;
+  case alliance::runtime::XexExtractStatus::InvalidPe:
+   report+=L"Integrity validation: FAIL — PE/image or page-descriptor SHA-1 chain did not validate.\\n";break;
+  case alliance::runtime::XexExtractStatus::MalformedNormalBlocks:
+   report+=L"Integrity validation: FAIL/PENDING — Normal block hash chain or LZX decode failed; decrypted stream/key may be incorrect.\\n";break;
+  case alliance::runtime::XexExtractStatus::UnsupportedEncryption:
+   report+=L"Integrity validation: NOT RUN — encryption provider/key unavailable or rejected.\\n";break;
+  case alliance::runtime::XexExtractStatus::UnsupportedCompression:
+   report+=L"Integrity validation: NOT RUN — compression mode unsupported.\\n";break;
+  case alliance::runtime::XexExtractStatus::MalformedBlocks:
+   report+=L"Integrity validation: FAIL — Basic compression layout is malformed.\\n";break;
+  case alliance::runtime::XexExtractStatus::ImageTooLarge:
+   report+=L"Integrity validation: NOT RUN — image exceeds safety limit.\\n";break;
+  case alliance::runtime::XexExtractStatus::IoError:
+   report+=L"Integrity validation: NOT RUN — file I/O failed.\\n";break;
+  default:
+   report+=L"Integrity validation: NOT RUN — XEX metadata/extraction rejected.\\n";break;
+ }
  auto result=session.boot.boot(path,session.memory,session.scheduler,session.exports,
                                session.linker,16,decryptProvider);
  session.result=result;
