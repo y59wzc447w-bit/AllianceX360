@@ -1342,7 +1342,7 @@ class XexBootManager{
  static constexpr uint32_t StackBase=0x7f000000u,StackSize=0x00100000u;
 public:
  // Lower-level entry for callers that already mapped an image and stack.
- BootResult bootMapped(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,uint32_t stackPointer,const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16,uint32_t mappedEntryPoint=0)const{
+ BootResult bootMapped(const std::filesystem::path&path,AddressSpace&memory,alliance::kernel::Scheduler&scheduler,uint32_t stackPointer,const XboxExportRegistry&exports,GuestImportLinker&linker,uint32_t priority=16,uint32_t mappedEntryPoint=0,const std::vector<uint8_t>*extractedSource=nullptr,uint32_t sourceLoadAddress=0)const{
   auto x=loader_.inspect(path);if(!x.metadata.hasEntryPoint)return{BootStatus::InvalidXex};
   if(!RegisterCoreXboxKernelHandlers(linker,scheduler))return{BootStatus::ImportLinkFailed};
   // When called by boot(), prefer the PE mapper's validated executable entry RVA.
@@ -1356,7 +1356,7 @@ public:
   if(parsed.status!=ImportParseStatus::NoImportTable){
    if(parsed.status!=ImportParseStatus::Success)return{BootStatus::ImportTableInvalid,0,entry};
    XexImportResolver resolver;auto resolved=resolver.resolve(parsed,memory);
-   if(resolved.status!=ImportResolveStatus::Success){BootResult failure{BootStatus::ImportRecordsInvalid,0,entry};failure.importFailureAddress=resolved.failureAddress;failure.importFailureLibrary=resolved.libraryIndex;failure.importFailureEntry=resolved.entryIndex;failure.importFailureBytes=resolved.failureBytes;failure.hasImportFailureBytes=resolved.hasFailureBytes;failure.importFailureValue=resolved.hasFailureBytes?XexImportResolver::decodeBe32(resolved.failureBytes.data()):resolved.failureValue;failure.importFailurePreviousAddress=resolved.previousRecordAddress;failure.importFailureNextAddress=resolved.nextRecordAddress;failure.importFailureLibraryName=resolved.failureLibraryName;if(resolved.failureAddress>=inspected.metadata.loadAddress){const uint64_t sourceRva=uint64_t(resolved.failureAddress)-inspected.metadata.loadAddress;if(sourceRva<extracted.image.size()){const size_t available=std::min<size_t>(failure.importSourceBytes.size(),extracted.image.size()-static_cast<size_t>(sourceRva));std::copy_n(extracted.image.data()+static_cast<size_t>(sourceRva),available,failure.importSourceBytes.data());failure.hasImportSourceBytes=available==failure.importSourceBytes.size();}}return failure;}
+   if(resolved.status!=ImportResolveStatus::Success){BootResult failure{BootStatus::ImportRecordsInvalid,0,entry};failure.importFailureAddress=resolved.failureAddress;failure.importFailureLibrary=resolved.libraryIndex;failure.importFailureEntry=resolved.entryIndex;failure.importFailureBytes=resolved.failureBytes;failure.hasImportFailureBytes=resolved.hasFailureBytes;failure.importFailureValue=resolved.hasFailureBytes?XexImportResolver::decodeBe32(resolved.failureBytes.data()):resolved.failureValue;failure.importFailurePreviousAddress=resolved.previousRecordAddress;failure.importFailureNextAddress=resolved.nextRecordAddress;failure.importFailureLibraryName=resolved.failureLibraryName;if(extractedSource&&resolved.failureAddress>=sourceLoadAddress){const uint64_t sourceRva=uint64_t(resolved.failureAddress)-sourceLoadAddress;if(sourceRva<extractedSource->size()){const size_t available=std::min(failure.importSourceBytes.size(),extractedSource->size()-static_cast<size_t>(sourceRva));std::copy_n(extractedSource->data()+static_cast<size_t>(sourceRva),available,failure.importSourceBytes.data());failure.hasImportSourceBytes=available==failure.importSourceBytes.size();}}return failure;}
    const size_t previousThunkCount=linker.thunkCount();
    auto linkStatus=linker.link(resolved,exports,memory);
    if(linkStatus!=ImportLinkStatus::Linked&&linkStatus!=ImportLinkStatus::NoFunctionThunks)
@@ -1430,7 +1430,7 @@ public:
    return{BootStatus::StackNotMapped,0,mapped.entryPoint,0,mapped.base,mapped.size};
   }
   const uint32_t stackTop=StackBase+StackSize-16u;
-  BootResult result=bootMapped(path,memory,scheduler,stackTop,exports,linker,priority,mapped.entryPoint);
+  BootResult result=bootMapped(path,memory,scheduler,stackTop,exports,linker,priority,mapped.entryPoint,&extracted.image,inspected.metadata.loadAddress);
   if(result.status!=BootStatus::Started){
    memory.release(StackBase);
    memory.release(mapped.base);
