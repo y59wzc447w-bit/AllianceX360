@@ -1769,6 +1769,16 @@ static void Launch(){
   default:
    report+=L"Integrity validation: NOT RUN — XEX metadata/extraction rejected.\\n";break;
  }
+ if(integrityCheck.status!=alliance::runtime::XexExtractStatus::Success){
+  report+=L"Trust state: REJECTED — candidate image key is not trusted; boot was blocked before guest mapping/execution.\\n";
+  const auto saved=SaveXexInspectionReport(path,report);
+  report+=saved.empty()?L"\\nReport save failed.":L"\\nSaved report: "+saved;
+  MessageBoxW(GetActiveWindow(),report.c_str(),L"AllianceX360 — integrity gate",MB_ICONERROR);
+  SetStatus(L"Launch blocked: XEX extraction/integrity verification did not pass.");
+  gGuestSession.reset();
+  return;
+ }
+ report+=L"Trust state: TRUSTED for this extracted image only — extraction and integrity verification passed.\\n";
  auto result=session.boot.boot(path,session.memory,session.scheduler,session.exports,
                                session.linker,16,decryptProvider);
  session.result=result;
