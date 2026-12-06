@@ -1497,11 +1497,23 @@ static void ExecuteGuestQuantum(PersistentGuestSession* guest){
   case alliance::runtime::ExecutionStop::ThreadTerminated:
    guest->stopReason=L"Guest thread terminated.";guest->executionStopped=true;break;
   case alliance::runtime::ExecutionStop::MemoryFault:
-   guest->stopReason=L"Guest stopped on PPC memory fault.";guest->executionStopped=true;break;
-  case alliance::runtime::ExecutionStop::UnsupportedInstruction:
-   guest->stopReason=L"Guest stopped on unsupported PPC instruction.";guest->executionStopped=true;break;
-  case alliance::runtime::ExecutionStop::ImportNotImplemented:
-   guest->stopReason=L"Guest stopped at an unimplemented Xbox import.";guest->executionStopped=true;break;
+  case alliance::runtime::ExecutionStop::UnsupportedInstruction:{
+   const auto*faultThread=guest->scheduler.thread(quantum.threadId);
+   const uint32_t faultPc=faultThread?faultThread->context.pc:guest->result.entryPoint;
+   wchar_t detail[192]{};
+   std::swprintf(detail,std::size(detail),L"Guest fault: stop=%ls, PC=0x%08X, instruction=0x%08X.",
+    quantum.stop==alliance::runtime::ExecutionStop::MemoryFault?L"memory fault":L"unsupported PPC opcode",
+    static_cast<unsigned>(faultPc),static_cast<unsigned>(quantum.faultInstruction));
+   guest->stopReason=detail;guest->executionStopped=true;break;
+  }
+  case alliance::runtime::ExecutionStop::ImportNotImplemented:{
+   const auto*faultThread=guest->scheduler.thread(quantum.threadId);
+   const uint32_t faultPc=faultThread?faultThread->context.pc:guest->result.entryPoint;
+   wchar_t detail[160]{};
+   std::swprintf(detail,std::size(detail),L"Guest halted: unresolved import thunk at PC=0x%08X.",
+    static_cast<unsigned>(faultPc));
+   guest->stopReason=detail;guest->executionStopped=true;break;
+  }
  }
 }
 static DWORD RunGuestQuantumGuarded(PersistentGuestSession* guest){
