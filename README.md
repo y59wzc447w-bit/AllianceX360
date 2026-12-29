@@ -30,14 +30,16 @@ AllianceX360 is an independent project and is not affiliated with Microsoft or t
 
 ### Extracted games and dashboards
 
-Press F8 or drop a games folder onto the window. The launcher looks for `default.xex` in that folder and its subfolders, skipping reparse points. Select a game in the top list in Settings, then click Launch Game. Refresh rescans the remembered folder after a restart. F3 or dropping a single game file also works for other XEX names, ISO and XCP files. Dropping a file selects it without starting a process.
+The minimal interface has two pages: Library and Settings. The old console carousel, decorative tiles, gradients and Social placeholder have been removed. Dashboard profiles still select executable paths and do not change the launcher appearance.
+
+Press F8, click Add folder or drop a games folder onto the window. The launcher looks for `default.xex` in that folder and its subfolders, skipping reparse points. Select a game in Library, then click Launch game or double-click the entry. The remembered folder is scanned automatically at startup; Refresh rescans it. Open file (F3) or dropping a single game file also works for other XEX names, ISO and XCP files. Dropping a file selects it without starting a process.
 
 For a dashboard, select a profile and browse to its XEX, paste the directory containing `dash.xex` into the dashboard field, or drop `dash.xex` on the window. Use Boot Selected Dashboard to launch. Game folders entered directly in the game field resolve to `default.xex`.
 
 XEX1/XEX2 checks cover the signature, header size and optional header count, not the executable contents. Xenia still handles loading and execution. Passing these checks does not guarantee a game will boot.
 
-Open Settings (F4) to select Xenia, a game and a dashboard XEX for each profile. F2 and F3 select the emulator and game. F1 cycles profiles. Escape or F4 returns from Settings.
+Open Settings (F4) to select Xenia and a dashboard XEX for each profile, or use the download, update, install and save tools. F2 and F3 select the emulator and game. F1 cycles dashboard profiles. Escape or F4 returns from Settings. Saved paths are preserved across the redesign.
 
-Use Left/Right and Enter, or the first XInput controller (D-pad and A, B to return). Click a side tile to select it and the center tile to activate it. Power closes the launcher after confirmation. Social is a placeholder.
+Use Up/Down to select games and Enter to launch the selected game. Tab navigates controls. The first XInput controller supports D-pad Up/Down, A to launch and B to return to Library. Close the launcher using the window close button.
 
 F5 backs up the default Documents/Xenia/content directory, F6 opens it and F7 installs the launcher locally. Custom Xenia save locations are not detected. Download and update actions require network access and Windows PowerShell.
