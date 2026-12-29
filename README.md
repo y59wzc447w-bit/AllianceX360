@@ -1,45 +1,31 @@
 # AllianceX360
 
-**AllianceX360** is an experimental Windows front-end and customization project built around the open-source Xenia Xbox 360 emulator.
+Experimental independent Xbox 360 emulator project for Windows x64. No external emulator is downloaded or launched.
 
-This Windows launcher starts a separate Xenia executable. It does not include an emulator, games or dashboards.
+## Current state
 
-## Project goals
+This is an early CPU prototype, not a working Xbox 360 emulator. Commercial games and dashboard XEX files cannot boot yet.
 
-- A branded Windows launcher and library UI
-- Integration with a properly licensed Xenia source tree
-- Controller and graphics configuration
-- Windows x64 CI builds and tagged release artifacts
+- Minimal Library and Settings interface with folder scanning and drag and drop.
+- Basic XEX1/XEX2 header validation and remembered dashboard profiles.
+- Independent PowerPC interpreter: `addi`, `addis`, `ori`, `lwz`, `stw` and unconditional `b`/`ba`/`bl`/`bla`.
+- 32 general registers, a program counter, a link register and bounds-checked big-endian memory.
+- F2 runs a built-in CPU demonstration: four instructions produce register r5 = 12.
+- Open a raw big-endian `.ppc` program with F3 to execute up to 10,000 instructions, starting at address zero. Its file contents form the entire memory, limited to 1 MiB. Execution stops on unmapped memory, an unsupported instruction or the instruction budget.
 
-## Build the launcher
+Missing subsystems include a complete CPU, executable loading, Xbox kernel services, GPU, audio and guest input. XEX validation does not execute the file. The CPU demonstration does not demonstrate game compatibility.
 
-Requirements: CMake 3.25+, Visual Studio 2022 (Desktop development with C++).
+## Build
+
+Requires CMake 3.25+ and Visual Studio 2022 with Desktop development with C++.
 
 ```powershell
 cmake -S . -B build -A x64
 cmake --build build --config Release
 ```
 
-## Upstream and licensing
-
-Xenia is developed by the Xenia Project: https://github.com/xenia-project/xenia
-
-AllianceX360 is an independent project and is not affiliated with Microsoft or the Xenia Project. Preserve upstream copyright notices and comply with the applicable licenses when integrating or distributing upstream code. Use only game files and firmware/content you are legally entitled to use.
-
 ## Controls
 
-### Extracted games and dashboards
+F3 opens a file, F4 switches Settings and Library, F8 selects a folder. Up/Down selects a library entry. Enter or a double-click inspects it or runs a raw PPC program. Settings includes CPU demo, dashboard inspection, launcher updates, local installation and tools for AllianceX360's own content directory. Existing saved dashboard paths are preserved.
 
-The minimal interface has two pages: Library and Settings. The old console carousel, decorative tiles, gradients and Social placeholder have been removed. Dashboard profiles still select executable paths and do not change the launcher appearance.
-
-Press F8, click Add folder or drop a games folder onto the window. The launcher looks for `default.xex` in that folder and its subfolders, skipping reparse points. Select a game in Library, then click Launch game or double-click the entry. The remembered folder is scanned automatically at startup; Refresh rescans it. Open file (F3) or dropping a single game file also works for other XEX names, ISO and XCP files. Dropping a file selects it without starting a process.
-
-For a dashboard, select a profile and browse to its XEX, paste the directory containing `dash.xex` into the dashboard field, or drop `dash.xex` on the window. Use Boot Selected Dashboard to launch. Game folders entered directly in the game field resolve to `default.xex`.
-
-XEX1/XEX2 checks cover the signature, header size and optional header count, not the executable contents. Xenia still handles loading and execution. Passing these checks does not guarantee a game will boot.
-
-Open Settings (F4) to select Xenia and a dashboard XEX for each profile, or use the download, update, install and save tools. F2 and F3 select the emulator and game. F1 cycles dashboard profiles. Escape or F4 returns from Settings. Saved paths are preserved across the redesign.
-
-Use Up/Down to select games and Enter to launch the selected game. Tab navigates controls. The first XInput controller supports D-pad Up/Down, A to launch and B to return to Library. Close the launcher using the window close button.
-
-F5 backs up the default Documents/Xenia/content directory, F6 opens it and F7 installs the launcher locally. Custom Xenia save locations are not detected. Download and update actions require network access and Windows PowerShell.
+Automatic GitHub builds publish an executable on pushes to main. No emulator, games, firmware or dashboard files are bundled.
