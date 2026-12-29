@@ -8,9 +8,9 @@ This is an early CPU prototype, not a working Xbox 360 emulator. Commercial game
 
 - Minimal Library and Settings interface with folder scanning and drag and drop.
 - Basic XEX1/XEX2 header validation and remembered dashboard profiles.
-- Independent PowerPC interpreter: `addi`, `addis`, `ori`, `lwz`, `stw` and unconditional `b`/`ba`/`bl`/`bla`.
-- 32 general registers, a program counter, a link register and bounds-checked big-endian memory.
-- F2 runs a built-in CPU demonstration: four instructions produce register r5 = 12.
+- Independent PowerPC interpreter: immediate/register addition, subtraction, logical operations, signed/unsigned 32/64-bit comparisons, conditional branches, LR/CTR calls and returns, SPR transfers and byte/halfword/word loads and stores.
+- 32 general registers, PC, LR, CTR, CR and XER storage, plus bounds-checked big-endian memory. Record forms update CR0, including XER's SO bit. Arithmetic overflow/carry generation and unsupported instruction variants are not implemented; unsupported variants stop execution.
+- F2 runs a built-in CPU demonstration: a five-iteration conditional loop sums 1 through 5, stores 15 in memory and finishes after 24 instructions.
 - Open a raw big-endian `.ppc` program with F3 to execute up to 10,000 instructions, starting at address zero. Its file contents form the entire memory, limited to 1 MiB. Execution stops on unmapped memory, an unsupported instruction or the instruction budget.
 
 Missing subsystems include a complete CPU, executable loading, Xbox kernel services, GPU, audio and guest input. XEX validation does not execute the file. The CPU demonstration does not demonstrate game compatibility.

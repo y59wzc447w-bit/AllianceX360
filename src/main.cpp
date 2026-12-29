@@ -51,9 +51,9 @@ static void LoadSettings(){auto f=SettingsFile();wchar_t b[32768]{};GetPrivatePr
 static std::wstring Browse(HWND owner,const wchar_t*filter,const wchar_t*title){wchar_t p[32768]{};OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=owner;o.lpstrFile=p;o.nMaxFile=32768;o.lpstrFilter=filter;o.lpstrTitle=title;o.Flags=OFN_NOCHANGEDIR|OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;return GetOpenFileNameW(&o)?p:L"";}
 static HWND Make(HWND parent,const wchar_t*cls,const wchar_t*txt,DWORD style,int id,int x,int y,int w,int h){HWND q=CreateWindowW(cls,txt,style,x,y,w,h,parent,(HMENU)(INT_PTR)id,GetModuleHandleW(nullptr),nullptr);if(gFont)SendMessageW(q,WM_SETFONT,(WPARAM)gFont,TRUE);return q;}
 static void CoreDemo(){
-    auto cpu=alliance::Demo();
-    cpu.Run(4);
-    auto result=L"CPU demo: 4 instructions executed. r5 = "+std::to_wstring(cpu.registers[5])+L" (expected 12).";
+    auto cpu=alliance::LoopDemo();
+    cpu.Run(24);
+    auto result=L"CPU demo: loop 1+2+3+4+5 = "+std::to_wstring(cpu.Read32(128))+L" (expected 15). 24 instructions executed.";
     Status(result.c_str());
 }
 static void Boot(bool dashboard){

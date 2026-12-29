@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
@@ -12,31 +13,109 @@ public:
     std::array<uint64_t,32> registers{};
     uint64_t pc=0;
     uint64_t link=0;
+    uint64_t counter=0;
+    uint32_t condition=0;
+    uint32_t xer=0;
 
-    uint32_t Read32(uint64_t address) const {
-        if((address&3) || address>memory.size() || memory.size()-address<4)
-            throw std::runtime_error("Unaligned or unmapped memory access");
-        uint32_t value=0;
-        for(unsigned offset=0;offset<4;++offset)value=(value<<8)|memory[address+offset];
+    uint64_t Read(uint64_t address,unsigned width) const {
+        Check(address,width);
+        uint64_t value=0;
+        for(unsigned offset=0;offset<width;++offset)value=(value<<8)|memory[address+offset];
         return value;
     }
+    void Write(uint64_t address,uint64_t value,unsigned width){
+        Check(address,width);
+        for(unsigned offset=0;offset<width;++offset)
+            memory[address+offset]=static_cast<uint8_t>(value>>(8*(width-offset-1)));
+    }
+
+    uint32_t Read32(uint64_t address) const {
+        return static_cast<uint32_t>(Read(address,4));
+    }
     void Write32(uint64_t address,uint32_t value){
-        Read32(address);
-        for(unsigned offset=0;offset<4;++offset)memory[address+offset]=static_cast<uint8_t>(value>>(24-offset*8));
+        Write(address,value,4);
     }
     void Step(){
         const auto instruction=Read32(pc);
         const auto opcode=instruction>>26;
         const auto target=(instruction>>21)&31;
         const auto base=(instruction>>16)&31;
+        const auto source=(instruction>>11)&31;
+        const auto address=(base?registers[base]:0)+static_cast<int64_t>(static_cast<int16_t>(instruction));
         const auto immediate=static_cast<int64_t>(static_cast<int16_t>(instruction&65535));
         auto next=pc+4;
         switch(opcode){
+        case 10:case 11:{
+            auto left=registers[base];
+            bool wide=(instruction&0x200000)!=0;
+            auto right=opcode==11?static_cast<uint64_t>(immediate):instruction&65535;
+            Compare((instruction>>23)&7,left,right,opcode==11,wide);
+            break;
+        }
         case 14:registers[target]=(base?registers[base]:0)+immediate;break;
         case 15:registers[target]=(base?registers[base]:0)+immediate*65536;break;
         case 24:registers[base]=registers[target]|(instruction&65535);break;
+        case 25:registers[base]=registers[target]|(uint64_t(instruction&65535)<<16);break;
+        case 26:registers[base]=registers[target]^(instruction&65535);break;
+        case 27:registers[base]=registers[target]^(uint64_t(instruction&65535)<<16);break;
+        case 28:case 29:
+            registers[base]=registers[target]&(uint64_t(instruction&65535)<<(opcode==29?16:0));
+            Record(registers[base]);break;
         case 32:registers[target]=Read32((base?registers[base]:0)+immediate);break;
         case 36:Write32((base?registers[base]:0)+immediate,static_cast<uint32_t>(registers[target]));break;
+        case 34:registers[target]=Read(address,1);break;
+        case 40:registers[target]=Read(address,2);break;
+        case 42:registers[target]=static_cast<int64_t>(static_cast<int16_t>(Read(address,2)));break;
+        case 38:Write(address,registers[target],1);break;
+        case 44:Write(address,registers[target],2);break;
+        case 16:{
+            auto displacement=static_cast<int64_t>(static_cast<int16_t>(instruction&0xfffc));
+            if(Branch(target,base))next=(instruction&2)?static_cast<uint64_t>(displacement):pc+displacement;
+            if(instruction&1)link=pc+4;
+            break;
+        }
+        case 19:{
+            auto extended=(instruction>>1)&1023;
+            if(extended!=16 && extended!=528)throw std::runtime_error("Unsupported branch instruction");
+            if(extended==528 && !(target&4))throw std::runtime_error("Invalid bcctr encoding");
+            auto destination=(extended==16?link:counter)&~uint64_t(3);
+            if(Branch(target,base))next=destination;
+            if(instruction&1)link=pc+4;
+            break;
+        }
+        case 31:{
+            auto extended=(instruction>>1)&1023;
+            uint64_t value=0;
+            switch(extended){
+            case 0:case 32:
+                Compare((instruction>>23)&7,registers[base],registers[source],extended==0,(instruction&0x200000)!=0);
+                break;
+            case 266:case 40:
+                value=extended==266?registers[base]+registers[source]:registers[source]-registers[base];
+                registers[target]=value;if(instruction&1)Record(value);break;
+            case 28:case 444:case 316:case 124:
+                if(extended==28)value=registers[target]&registers[source];
+                else if(extended==444)value=registers[target]|registers[source];
+                else if(extended==316)value=registers[target]^registers[source];
+                else value=~(registers[target]|registers[source]);
+                registers[base]=value;if(instruction&1)Record(value);break;
+            case 339:case 467:{
+                auto special=((instruction>>16)&31)|((instruction>>6)&0x3e0);
+                uint64_t* destination=nullptr;
+                if(special==8)destination=&link;
+                else if(special==9)destination=&counter;
+                else if(special==1){
+                    if(extended==339)registers[target]=xer;
+                    else xer=static_cast<uint32_t>(registers[target]);
+                    break;
+                }else throw std::runtime_error("Unsupported special register");
+                if(extended==339)registers[target]=*destination;else *destination=registers[target];
+                break;
+            }
+            default:throw std::runtime_error("Unsupported extended instruction");
+            }
+            break;
+        }
         case 18:{
             auto displacement=static_cast<int64_t>(instruction&0x03fffffc);
             if(displacement&0x02000000)displacement-=0x04000000;
@@ -51,6 +130,28 @@ public:
     void Run(size_t budget){for(size_t count=0;count<budget;++count)Step();}
 private:
     std::vector<uint8_t> memory;
+    void Check(uint64_t address,unsigned width) const {
+        if((width!=1 && width!=2 && width!=4 && width!=8) || (address&(width-1)) ||
+            address>memory.size() || memory.size()-address<width)
+            throw std::runtime_error("Unaligned or unmapped memory access");
+    }
+    void Compare(unsigned field,uint64_t left,uint64_t right,bool signedCompare,bool wide){
+        if(!wide){
+            left=signedCompare?static_cast<uint64_t>(static_cast<int64_t>(std::bit_cast<int32_t>(static_cast<uint32_t>(left)))):static_cast<uint32_t>(left);
+            right=signedCompare?static_cast<uint64_t>(static_cast<int64_t>(std::bit_cast<int32_t>(static_cast<uint32_t>(right)))):static_cast<uint32_t>(right);
+        }
+        bool less=signedCompare?std::bit_cast<int64_t>(left)<std::bit_cast<int64_t>(right):left<right;
+        uint32_t bits=(left==right?2:less?8:4)|((xer>>31)&1);
+        unsigned shift=28-field*4;
+        condition=(condition&~(15u<<shift))|(bits<<shift);
+    }
+    void Record(uint64_t value){Compare(0,value,0,true,true);}
+    bool Branch(unsigned options,unsigned index){
+        if(!(options&4))--counter;
+        bool countOk=(options&4)||((counter!=0)!=bool(options&2));
+        bool conditionOk=(options&16)||bool((condition>>(31-index))&1)==bool(options&8);
+        return countOk && conditionOk;
+    }
 };
 
 inline Cpu Demo(){
@@ -60,6 +161,13 @@ inline Cpu Demo(){
     cpu.Write32(4,0x38830005);
     cpu.Write32(8,0x90800020);
     cpu.Write32(12,0x80a00020);
+    return cpu;
+}
+inline Cpu LoopDemo(){
+    Cpu cpu(std::vector<uint8_t>(256));
+    const uint32_t program[]={0x38600000,0x38800001,0x38a00006,0x7c632214,
+        0x38840001,0x7c042800,0x4180fff4,0x90600080};
+    for(size_t index=0;index<std::size(program);++index)cpu.Write32(index*4,program[index]);
     return cpu;
 }
 }
