@@ -7,9 +7,15 @@
 #include <vector>
 
 namespace alliance {
+struct MemoryRegion {
+    uint64_t start;
+    uint64_t size;
+    unsigned flags;
+};
 class Cpu {
 public:
-    explicit Cpu(std::vector<uint8_t> bytes) : memory(std::move(bytes)) {}
+    explicit Cpu(std::vector<uint8_t> bytes,uint64_t base=0,std::vector<MemoryRegion> regions={})
+        : memory(std::move(bytes)),memoryBase(base),mappings(std::move(regions)) {pc=base;}
     std::array<uint64_t,32> registers{};
     uint64_t pc=0;
     uint64_t link=0;
@@ -17,16 +23,16 @@ public:
     uint32_t condition=0;
     uint32_t xer=0;
 
-    uint64_t Read(uint64_t address,unsigned width) const {
-        Check(address,width);
+    uint64_t Read(uint64_t address,unsigned width,unsigned permission=4) const {
+        Check(address,width,permission);
         uint64_t value=0;
-        for(unsigned offset=0;offset<width;++offset)value=(value<<8)|memory[address+offset];
+        for(unsigned offset=0;offset<width;++offset)value=(value<<8)|memory[address-memoryBase+offset];
         return value;
     }
     void Write(uint64_t address,uint64_t value,unsigned width){
-        Check(address,width);
+        Check(address,width,2);
         for(unsigned offset=0;offset<width;++offset)
-            memory[address+offset]=static_cast<uint8_t>(value>>(8*(width-offset-1)));
+            memory[address-memoryBase+offset]=static_cast<uint8_t>(value>>(8*(width-offset-1)));
     }
 
     uint32_t Read32(uint64_t address) const {
@@ -36,7 +42,7 @@ public:
         Write(address,value,4);
     }
     void Step(){
-        const auto instruction=Read32(pc);
+        const auto instruction=static_cast<uint32_t>(Read(pc,4,1));
         const auto opcode=instruction>>26;
         const auto target=(instruction>>21)&31;
         const auto base=(instruction>>16)&31;
@@ -61,13 +67,35 @@ public:
         case 28:case 29:
             registers[base]=registers[target]&(uint64_t(instruction&65535)<<(opcode==29?16:0));
             Record(registers[base]);break;
-        case 32:registers[target]=Read32((base?registers[base]:0)+immediate);break;
-        case 36:Write32((base?registers[base]:0)+immediate,static_cast<uint32_t>(registers[target]));break;
-        case 34:registers[target]=Read(address,1);break;
-        case 40:registers[target]=Read(address,2);break;
-        case 42:registers[target]=static_cast<int64_t>(static_cast<int16_t>(Read(address,2)));break;
-        case 38:Write(address,registers[target],1);break;
-        case 44:Write(address,registers[target],2);break;
+        case 32:case 33:case 34:case 35:case 36:case 37:case 38:case 39:
+        case 40:case 41:case 42:case 43:case 44:case 45:{
+            bool update=(opcode&1)!=0;
+            auto operation=opcode&~1u;
+            bool load=operation==32 || operation==34 || operation==40 || operation==42;
+            unsigned width=(operation==32 || operation==36)?4:(operation==34 || operation==38)?1:2;
+            if(update && (!base || (load && base==target)))throw std::runtime_error("Invalid load/store update encoding");
+            if(load){
+                auto value=Read(address,width);
+                registers[target]=operation==42?static_cast<uint64_t>(static_cast<int64_t>(static_cast<int16_t>(value))):value;
+            }else Write(address,registers[target],width);
+            if(update)registers[base]=address;
+            break;
+        }
+        case 58:case 62:{
+            auto variant=instruction&3;
+            if(variant>1 && !(opcode==58 && variant==2))throw std::runtime_error("Unsupported doubleword load/store variant");
+            bool update=variant==1;
+            if(update && (!base || (opcode==58 && base==target)))throw std::runtime_error("Invalid doubleword update encoding");
+            auto displacement=static_cast<int64_t>(static_cast<int16_t>(instruction&0xfffc));
+            auto effective=(base?registers[base]:0)+displacement;
+            if(opcode==62)Write(effective,registers[target],8);
+            else{
+                auto value=Read(effective,variant==2?4:8);
+                registers[target]=variant==2?static_cast<uint64_t>(static_cast<int64_t>(std::bit_cast<int32_t>(static_cast<uint32_t>(value)))):value;
+            }
+            if(update)registers[base]=effective;
+            break;
+        }
         case 16:{
             auto displacement=static_cast<int64_t>(static_cast<int16_t>(instruction&0xfffc));
             if(Branch(target,base))next=(instruction&2)?static_cast<uint64_t>(displacement):pc+displacement;
@@ -130,10 +158,18 @@ public:
     void Run(size_t budget){for(size_t count=0;count<budget;++count)Step();}
 private:
     std::vector<uint8_t> memory;
-    void Check(uint64_t address,unsigned width) const {
+    uint64_t memoryBase;
+    std::vector<MemoryRegion> mappings;
+    void Check(uint64_t address,unsigned width,unsigned permission) const {
         if((width!=1 && width!=2 && width!=4 && width!=8) || (address&(width-1)) ||
-            address>memory.size() || memory.size()-address<width)
+            address<memoryBase || address-memoryBase>memory.size() || memory.size()-(address-memoryBase)<width)
             throw std::runtime_error("Unaligned or unmapped memory access");
+        if(!mappings.empty()){
+            for(const auto& region:mappings)
+                if(address>=region.start && address-region.start<=region.size &&
+                    region.size-(address-region.start)>=width && (region.flags&permission)==permission)return;
+            throw std::runtime_error("Memory access denied by segment permissions");
+        }
     }
     void Compare(unsigned field,uint64_t left,uint64_t right,bool signedCompare,bool wide){
         if(!wide){

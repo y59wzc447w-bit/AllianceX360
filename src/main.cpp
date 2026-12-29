@@ -16,6 +16,7 @@
 #include <future>
 #include "xex.h"
 #include "cpu.h"
+#include "elf.h"
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"crypt32.lib")
 #pragma comment(lib,"shell32.lib")
@@ -58,18 +59,29 @@ static void CoreDemo(){
 }
 static void Boot(bool dashboard){
     std::filesystem::path path=Text(dashboard?gDashPath:gGame);
-    if(!dashboard && xex::Is(path.extension(),L".ppc")){
+    bool elf=xex::Is(path.extension(),L".elf");
+    if(!dashboard && (elf || xex::Is(path.extension(),L".ppc"))){
         std::ifstream input(path,std::ios::binary|std::ios::ate);
-        if(!input || input.tellg()<=0 || input.tellg()>1024*1024){Status(L"Raw PPC program must be between 4 bytes and 1 MiB.");return;}
+        auto limit=elf?16*1024*1024:1024*1024;
+        if(!input || input.tellg()<=0 || input.tellg()>limit){Status(L"Cannot open program, or file exceeds limit (PPC: 1 MiB, ELF: 16 MiB).");return;}
         auto size=static_cast<size_t>(input.tellg());
-        if(size%4){Status(L"Raw PPC program size must be a multiple of 4 bytes.");return;}
+        if(!elf && size%4){Status(L"Raw PPC program size must be a multiple of 4 bytes.");return;}
         std::vector<uint8_t> bytes(size);input.seekg(0);
-        if(!input.read(reinterpret_cast<char*>(bytes.data()),size)){Status(L"Cannot read PPC program.");return;}
-        alliance::Cpu cpu(std::move(bytes));
-        try{cpu.Run(10000);Status(L"PPC instruction budget reached (10000). Execution stopped.");}
+        if(!input.read(reinterpret_cast<char*>(bytes.data()),size)){Status(L"Cannot read program.");return;}
+        try{
+        auto cpu=elf?alliance::LoadElf(bytes):alliance::Cpu(std::move(bytes));
+        try{
+            cpu.Run(10000);
+            auto result=L"CPU paused: instruction budget 10000. PC="+std::to_wstring(cpu.pc)+L", r3="+std::to_wstring(cpu.registers[3]);
+            Status(result.c_str());
+        }
         catch(const std::exception& error){
             std::string reason=error.what();
             auto result=L"CPU stopped at PC "+std::to_wstring(cpu.pc)+L": "+std::wstring(reason.begin(),reason.end());Status(result.c_str());
+        }
+        }catch(const std::exception& error){
+            std::string reason=error.what();
+            auto result=L"Load failed: "+std::wstring(reason.begin(),reason.end());Status(result.c_str());
         }
         return;
     }
@@ -229,7 +241,7 @@ case WM_DROPFILES:{
     std::error_code error;
     if(std::filesystem::is_directory(file,error)){StartScan(h,file);return 0;}
     bool dash=xex::Is(file.filename(),L"dash.xex");
-    if(!xex::Is(file.extension(),L".ppc")){
+    if(!xex::Is(file.extension(),L".ppc") && !xex::Is(file.extension(),L".elf")){
         if(auto problem=xex::Resolve(file,dash)){Status(problem);return 0;}
     }
     SetWindowTextW(dash?gDashPath:gGame,path);
@@ -349,7 +361,7 @@ case WM_COMMAND:
  if(LOWORD(w)==ID_DASHBROWSE){auto p=Browse(h,L"Dashboard executable (*.xex)\0*.xex\0All files\0*.*\0\0",L"Select extracted dashboard XEX");if(!p.empty()){SetWindowTextW(gDashPath,p.c_str());gDashPaths[gDashIndex]=p;SaveSettings();}return 0;}
  if(LOWORD(w)==ID_DASHRUN){SaveDashPath();LaunchDashboard();return 0;}
  if(LOWORD(w)==ID_CORE){CoreDemo();return 0;}
- if(LOWORD(w)==ID_BG){auto p=Browse(h,L"Game or PPC files\0*.xex;*.iso;*.xcp;*.ppc\0All files\0*.*\0\0",L"Select game");if(!p.empty())SetWindowTextW(gGame,p.c_str());return 0;}
+ if(LOWORD(w)==ID_BG){auto p=Browse(h,L"Game or PowerPC files\0*.xex;*.iso;*.xcp;*.ppc;*.elf\0All files\0*.*\0\0",L"Select program");if(!p.empty())SetWindowTextW(gGame,p.c_str());return 0;}
  if(LOWORD(w)==ID_RUN){Run();return 0;}if(LOWORD(w)==ID_UPDATE){SelfUpdate();return 0;}break;
 case WM_DESTROY:cancelScan=true;SaveDashPath();KillTimer(h,ID_TIMER);KillTimer(h,ControllerTimer);if(gBackground)DeleteObject(gBackground);if(gSurface)DeleteObject(gSurface);if(gFont)DeleteObject(gFont);if(gTitle)DeleteObject(gTitle);PostQuitMessage(0);return 0;
 }return DefWindowProcW(h,m,w,l);}
